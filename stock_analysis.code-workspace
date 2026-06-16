@@ -1,0 +1,25 @@
+{
+	"folders": [
+		{
+			"path": "."
+		},
+		{
+			"path": "../../../code/github_repos/edgartools"
+		}
+	],
+	"settings": {
+		"python.defaultInterpreterPath": "/home/jpps/miniconda3/envs/stock-analysis/bin/python",
+		"python.terminal.activateEnvironment": true,
+		"terminal.integrated.profiles.linux": {
+			"zsh-conda-stock-analysis": {
+				"path": "zsh",
+				"args": [
+				"-i",
+				"-c",
+				"conda activate stock-analysis && exec zsh"
+				]
+			}
+		},
+		"terminal.integrated.defaultProfile.linux": "zsh-conda-stock-analysis",
+		}
+}
