@@ -44,3 +44,8 @@ storage/caching, coding conventions) lives in
   behavior.
 - `from __future__ import annotations` + full type hints in project modules. Outputs go under
   `data/`. CIK zero-padded to 10 digits.
+
+## Git
+
+- **Do not add a `Co-Authored-By` trailer** (or any "Generated with Claude" block) to commit
+  messages in this repo. Keep commit messages to the change description only.
