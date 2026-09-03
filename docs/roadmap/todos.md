@@ -19,8 +19,11 @@ liquidity filters, S4, S7.
 - Start with **fast growers + stalwarts** — map to existing quality/growth signals
 - **Cyclicals later**, with sector-normalized mid-cycle earnings
 - **Skip turnarounds and asset plays** (see dismissed strategies)
-- Exclude financials (SIC 6000–6999) from accrual/distress models
-- Treat utilities separately for leverage/capex ratios
+- Sector classification now exists (`add_company_sector`, `is_financial`/`is_utility`
+  flags on `basics`): financials are already excluded from the Altman Z-score, and
+  utilities are flagged. Remaining: extend the financial-sector exclusion to the other
+  accrual/distress models (Sloan, Beneish, DSO, CFO/NI) and apply separate
+  leverage/capex handling for utilities.
 
 ## TODO-3 — Define 2–4 coarse regime-conditioning indicators
 Candidates:
@@ -56,8 +59,10 @@ don't have:
 - **Market cap / stock price data source** (blocked on TODO-1). Once one exists: add real FCF Yield
   (`fcf_ttm / market_cap`) to `quality_fcf.py`, and consider the classic market-cap-based Altman
   Z-score (manufacturers) alongside the current book-value-only Z''.
-- **Industry/SIC-based gating.** `red_flag_altman_z_score.py` doesn't exclude financial-sector
-  companies or pick manufacturer-specific Z; `red_flag_inventory_revenue_divergence.py` only
-  self-scopes to physical-goods companies via `inventory` being non-null, not a real industry join.
-  Both would need `basics` joined against `data/companies.parquet`'s SIC code, which isn't wired in
-  yet.
+- ~~**Industry/SIC-based gating.**~~ **Done.** `add_company_sector` joins `basics` against
+  `data/companies.parquet`'s SIC code and adds `sector` + `is_financial`/`is_utility`/
+  `is_physical_goods` flags. `red_flag_altman_z_score.py` now excludes financials;
+  `red_flag_inventory_revenue_divergence.py` now gates on `is_physical_goods` instead of the
+  null-inventory proxy. Remaining sector work (broader accrual/distress exclusion,
+  manufacturer-specific classic Z, sector+quarter cross-sectional normalization) is tracked
+  under TODO-2 and the price-data item above.

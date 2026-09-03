@@ -19,6 +19,11 @@ entry point both `feature_modelling.ipynb` and `refresh_bulk_company_facts.ipynb
   not a dropped row.
 - Each feature file is named `quality_<name>.py` (Track A) or `red_flag_<name>.py` (Track B),
   one function per file.
+- The two sector-gated red-flag functions (Altman Z, inventory divergence) require the
+  `is_financial` / `is_physical_goods` columns from
+  [add_company_sector()](../../src/stock_analysis/basics/add_company_sector.py). Both
+  pipelines run that enrichment as the last basics-assembly step, so `basics` carries the
+  columns before `add_all_features` is called (see [basics.md](basics.md#company-sector-classification)).
 
 ## Core derived metrics
 
@@ -50,9 +55,9 @@ Insider Cluster Buys (Track A #7) is intentionally **not implemented** — see
 | [red_flag_cfo_ni_divergence.py](../../src/stock_analysis/features/red_flag_cfo_ni_divergence.py) | `cfo_ni_divergence_count_8q`, `cfo_ni_divergence_flag` | Count of the trailing 8 quarters where net_income > operating_cash_flow; flagged at ≥ 6 of 8. |
 | [red_flag_dso_trend.py](../../src/stock_analysis/features/red_flag_dso_trend.py) | `dso`, `dso_trend`, `dso_trend_flag` | Days Sales Outstanding vs. TTM revenue and its YoY trend; flagged when DSO is rising while revenue growth is flat/decelerating (≤ 5% YoY). |
 | [red_flag_beneish_m_score.py](../../src/stock_analysis/features/red_flag_beneish_m_score.py) | `beneish_m_score`, `beneish_m_score_flag` | Beneish (1999) 8-variable earnings-manipulation model on TTM/YoY inputs; flagged above -1.78. AQI is approximated (current assets + PP&E only, no short-term-investments column); nulls whenever `sga_expense` is missing for that filer. |
-| [red_flag_altman_z_score.py](../../src/stock_analysis/features/red_flag_altman_z_score.py) | `altman_z_double_prime_score`, `altman_z_score_flag` | Altman Z'' (book-value variant, no market cap needed); flagged in the distress zone (< 1.1). Does not yet exclude financials or distinguish manufacturers (classic Z) — see roadmap. |
+| [red_flag_altman_z_score.py](../../src/stock_analysis/features/red_flag_altman_z_score.py) | `altman_z_double_prime_score`, `altman_z_score_flag` | Altman Z'' (book-value variant, no market cap needed); flagged in the distress zone (< 1.1). **Sector-gated:** null for financials (`is_financial`, SIC 6000–6999), whose balance-sheet structure breaks the model. Still uses Z'' for manufacturers rather than the classic market-cap Z (no price source yet) — see roadmap. |
 | [red_flag_goodwill_concentration.py](../../src/stock_analysis/features/red_flag_goodwill_concentration.py) | `goodwill_concentration`, `goodwill_impairment_trailing_3y`, `goodwill_impairment_flag_3y` | Goodwill / total_assets, plus whether any impairment occurred in the trailing 12 quarters. |
-| [red_flag_inventory_revenue_divergence.py](../../src/stock_analysis/features/red_flag_inventory_revenue_divergence.py) | `inventory_revenue_divergence`, `inventory_revenue_divergence_flag` | YoY inventory growth minus YoY revenue growth; flagged above 10 percentage points. Naturally null (never flags) for companies with no reported `inventory`, a rough physical-goods proxy without an industry join. |
+| [red_flag_inventory_revenue_divergence.py](../../src/stock_analysis/features/red_flag_inventory_revenue_divergence.py) | `inventory_revenue_divergence`, `inventory_revenue_divergence_flag` | YoY inventory growth minus YoY revenue growth; flagged above 10 percentage points. **Sector-gated:** computed only for physical-goods companies (`is_physical_goods`, SIC 2000–3999 or 5000–5999); null elsewhere. Replaces the earlier null-inventory proxy. |
 
 NT Filing Flag and Auditor Change Flag (Track B #8-9) are intentionally **not implemented** —
 see [../roadmap/future-features.md](../roadmap/future-features.md).
@@ -68,5 +73,7 @@ bulk pipeline writes them to `data/modelled/features/bulk_features.parquet`.
 
 [tests/test_quality_and_red_flag_features.py](../../tests/test_quality_and_red_flag_features.py)
 covers all 13 Track A/B functions against an independently-computed (plain-Python, not polars)
-synthetic 12-quarter fixture. See [building-blocks.md](building-blocks.md) for the TTM/trend/
+synthetic 12-quarter fixture;
+[tests/test_company_sector.py](../../tests/test_company_sector.py) covers the sector mapping
+and the two sector gates. See [building-blocks.md](building-blocks.md) for the TTM/trend/
 rule_of_40 regression suite.

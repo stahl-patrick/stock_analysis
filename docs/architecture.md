@@ -86,7 +86,7 @@ Two caveats:
 | `data/modelled/basics/bulk_company_basics.parquet` | Bulk `basics` output. Written by `extract_bulk_company_basics()`. |
 | `data/modelled/features/features.parquet` | `basics` + derived features (per-submission pipeline). Written by `feature_modelling.ipynb`. |
 | `data/modelled/features/bulk_features.parquet` | `basics` + derived features (bulk pipeline). Written by `refresh_bulk_company_facts.ipynb`. |
-| `data/companies.parquet` | Company dimension table (CIK, name, SIC, tickers, exchanges, entity type, EIN) built by `full_company_info.ipynb` from the SEC bulk submissions archive. |
+| `data/companies.parquet` | Company dimension table (CIK, name, SIC, tickers, exchanges, entity type, EIN) built by `full_company_info.ipynb` from the SEC bulk submissions archive. Joined into `basics` on `cik` by [add_company_sector()](../src/stock_analysis/basics/add_company_sector.py) to attach `sic`/`sector`/gate-flag columns. |
 | `temp/bulk_company_basics_concepts.parquet` | XBRL concept inventory (taxonomy/concept/label + company/fact counts) discovered while parsing the bulk snapshot. Diagnostic, not part of the `basics` data model — kept out of `data/modelled/` on purpose. |
 | `temp/bulk_company_basics_summary.json` | Run summary for the bulk parser: files seen, companies written/skipped, skip reasons. Same diagnostic-only treatment. |
 
@@ -99,5 +99,5 @@ Two caveats:
 | [historical_company_facts.ipynb](../notebooks/historical_company_facts.ipynb) | Per submission, step 1–2 | Fetch and parse a historical date range across multiple companies; refreshes each company's submission index first. |
 | [basics_modelling.ipynb](../notebooks/basics_modelling.ipynb) | Per submission, step 2 | Combine all per-submission parquet files, normalize flow metrics to discrete quarters, add time-intelligence columns, write `basics.parquet`. |
 | [feature_modelling.ipynb](../notebooks/feature_modelling.ipynb) | Per submission, step 3 | Load `basics.parquet`, apply the `src/stock_analysis/features/` functions, drop incomplete rows, write `features.parquet`. |
-| [full_company_info.ipynb](../notebooks/full_company_info.ipynb) | Supporting/reference | Build the company dimension dataset (`data/companies.parquet`) from the SEC bulk submissions archive. Not part of either facts pipeline. |
+| [full_company_info.ipynb](../notebooks/full_company_info.ipynb) | Supporting/reference | Build the company dimension dataset (`data/companies.parquet`) from the SEC bulk submissions archive. Feeds `add_company_sector` in both facts pipelines. |
 | [exploratory_analysis.ipynb](../notebooks/exploratory_analysis.ipynb) | Ad hoc | Scratch notebook for exploring whatever is currently under `data/modelled/`. |
