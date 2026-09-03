@@ -54,6 +54,75 @@ REQUIRED_TTM_COLUMNS = [f"{metric}_ttm" for metric in FLOW_METRICS] + [
     "rule_of_40",
 ]
 
+# --- Star-schema serving split ------------------------------------------------
+# The wide feature frame is computed together, but persisted as two track-aligned
+# fact tables keyed on (cik, period_end): Track A quality and Track B red flags.
+# This keeps the two-track separation explicit and prevents accidental blending.
+FACT_KEYS = ["cik", "period_end"]
+
+QUALITY_TABLE_COLUMNS = [
+    f"{metric}_ttm" for metric in FLOW_METRICS
+] + [
+    "revenue_trend_rolling_12_months",
+    "rule_of_40",
+    "gross_profitability",
+    "fcf",
+    "fcf_ttm",
+    "fcf_margin",
+    "fcf_margin_trend",
+    "piotroski_f_score",
+    "net_share_issuance",
+    "roa_ttm",
+    "roa_volatility_12q",
+    "revenue_acceleration",
+    "revenue_acceleration_gated",
+]
+
+RED_FLAG_TABLE_COLUMNS = [
+    "sloan_accruals",
+    "sloan_accruals_flag",
+    "cfo_ni_divergence_count_8q",
+    "cfo_ni_divergence_flag",
+    "dso",
+    "dso_trend",
+    "dso_trend_flag",
+    "beneish_m_score",
+    "beneish_m_score_flag",
+    "altman_z_double_prime_score",
+    "altman_z_score_flag",
+    "goodwill_concentration",
+    "goodwill_impairment_trailing_3y",
+    "goodwill_impairment_flag_3y",
+    "inventory_revenue_divergence",
+    "inventory_revenue_divergence_flag",
+]
+
+# Company-level descriptions that belong on the `companies` dimension, not on fact rows.
+DESCRIPTIVE_COLUMNS = ["company_name", "company_ticker", "sic", "sic_description", "sector"]
+
+
+def split_feature_tables(features: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """Split a computed wide feature frame into (quality_features, red_flags) fact
+    tables, each keyed on `(cik, period_end)`. Track A vs Track B stay separate.
+
+    `quality_features` additionally carries `filing_date` (the event timestamp used
+    downstream, e.g. by the watchlist); `red_flags` stays minimal."""
+    quality_keys = [*FACT_KEYS, "filing_date"]
+    quality = features.select(
+        *[k for k in quality_keys if k in features.columns],
+        *[c for c in QUALITY_TABLE_COLUMNS if c in features.columns],
+    )
+    red_flags = features.select(
+        *FACT_KEYS, *[c for c in RED_FLAG_TABLE_COLUMNS if c in features.columns]
+    )
+    return quality, red_flags
+
+
+def drop_descriptive_columns(facts: pl.DataFrame) -> pl.DataFrame:
+    """Drop company-level descriptive columns from a fact frame — they live on the
+    `companies` dimension and are star-joined at serving time."""
+    return facts.drop([c for c in DESCRIPTIVE_COLUMNS if c in facts.columns])
+
 
 def add_all_features(basics: pl.DataFrame) -> pl.DataFrame:
     """Add every derived feature on top of `basics`: TTM/trend/rule_of_40, then

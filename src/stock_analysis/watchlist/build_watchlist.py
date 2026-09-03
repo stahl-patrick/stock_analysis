@@ -34,31 +34,47 @@ def _percentile_rank(column: str) -> pl.Expr:
 def _compute_watchlist_score(latest: pl.DataFrame) -> pl.DataFrame:
     """PLACEHOLDER composite score: the mean of the quality columns' percentile ranks.
 
-    This is intentionally a stand-in. Defining and backtesting real scorings from the
-    feature set is a tracked roadmap item (docs/roadmap/todos.md) — do not treat this
-    number as validated signal. Two-track doctrine is preserved: only Track A quality
-    signals feed the score; Track B red flags are surfaced separately, never blended in.
+    Intentionally a stand-in; defining and backtesting real scorings is a tracked roadmap
+    item (docs/roadmap/todos.md). Two-track doctrine holds: only Track A quality signals
+    feed the score; Track B red flags are surfaced separately, never blended in.
     """
     present = [c for c in QUALITY_SCORE_COLUMNS if c in latest.columns]
     score = pl.mean_horizontal([_percentile_rank(c) for c in present])
     return latest.with_columns(score.alias("watchlist_score"))
 
 
-def build_watchlist(features: pl.DataFrame, top_n: int = 100) -> pl.DataFrame:
-    """Select the top `top_n` companies from a bulk `features` frame into a watchlist.
+def build_watchlist(
+    quality_features: pl.DataFrame,
+    red_flags: pl.DataFrame,
+    companies: pl.DataFrame,
+    top_n: int = 100,
+) -> pl.DataFrame:
+    """Select the top `top_n` companies into a watchlist from the star-schema fact tables.
 
-    Uses the latest quarter per company, ranks by a placeholder composite quality score,
-    and annotates each row with a `reason`, the triggering `event_date`, and any active
-    Track B red flags. Pure: `features` in, one row per selected company out.
+    Joins the two track fact tables on `(cik, period_end)` and the `companies` dimension on
+    `cik`, takes the latest quarter per company, ranks by a placeholder composite quality
+    score, and annotates each row with a `reason`, the triggering `event_date` (filing
+    date), and any active Track B red flags. Pure: frames in, one row per selected company out.
 
-    Requires on `features`: `cik`, `period_end`, `filing_date`, `company_ticker`,
-    `company_name`, `sector`, the `QUALITY_SCORE_COLUMNS`, and the `RED_FLAG_COLUMNS`.
+    Requires: `quality_features` with `cik`, `period_end`, `filing_date` + the
+    `QUALITY_SCORE_COLUMNS`; `red_flags` with `cik`, `period_end` + the `RED_FLAG_COLUMNS`;
+    `companies` with `cik`, `company_name`, `sector`, `tickers`.
     """
-    latest = features.sort(["cik", "period_end"]).unique(
-        subset=["cik"], keep="last", maintain_order=True
+    latest = (
+        quality_features.sort(["cik", "period_end"])
+        .unique(subset=["cik"], keep="last", maintain_order=True)
+        .join(red_flags, on=["cik", "period_end"], how="left")
     )
-    scored = _compute_watchlist_score(latest)
-    scored = scored.with_columns(
+
+    dimension = companies.select(
+        "cik",
+        pl.col("name").alias("company_name"),
+        "sector",
+        pl.col("tickers").str.split("|").list.first().alias("company_ticker"),
+    ).unique(subset=["cik"], keep="first")
+    latest = latest.join(dimension, on="cik", how="left")
+
+    scored = _compute_watchlist_score(latest).with_columns(
         pl.col("watchlist_score")
         .rank(method="ordinal", descending=True)
         .cast(pl.Int64)
