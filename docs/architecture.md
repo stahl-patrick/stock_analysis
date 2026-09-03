@@ -87,6 +87,9 @@ Two caveats:
 | `data/modelled/features/features.parquet` | `basics` + derived features (per-submission pipeline). Written by `feature_modelling.ipynb`. |
 | `data/modelled/features/bulk_features.parquet` | `basics` + derived features (bulk pipeline). Written by `refresh_bulk_company_facts.ipynb`. |
 | `data/modelled/companies/companies.parquet` | Company dimension table (CIK, name, SIC, tickers, exchanges, entity type, EIN) built by `full_company_info.ipynb` from the SEC bulk submissions archive. Joined into `basics` on `cik` by [add_company_sector()](../src/stock_analysis/basics/add_company_sector.py) to attach `sic`/`sector`/gate-flag columns. |
+| `data/modelled/watchlist/watchlist.parquet` | Monitoring watchlist screened from `bulk_features` by a placeholder composite score. Written by `build_watchlist.ipynb`. See [data-models/watchlist.md](data-models/watchlist.md). |
+| `data/modelled/insider_transactions/insider_transactions.parquet` | Form 4 insider transactions for watchlist companies. Written by `refresh_ownership.ipynb`. See [data-models/ownership.md](data-models/ownership.md). |
+| `data/modelled/beneficial_owners/beneficial_owners.parquet` | Schedule 13D/13G >5% holders for watchlist companies. Written by `refresh_ownership.ipynb`. See [data-models/ownership.md](data-models/ownership.md). |
 | `temp/bulk_company_basics_concepts.parquet` | XBRL concept inventory (taxonomy/concept/label + company/fact counts) discovered while parsing the bulk snapshot. Diagnostic, not part of the `basics` data model — kept out of `data/modelled/` on purpose. |
 | `temp/bulk_company_basics_summary.json` | Run summary for the bulk parser: files seen, companies written/skipped, skip reasons. Same diagnostic-only treatment. |
 
@@ -100,7 +103,18 @@ Two caveats:
 | [basics_modelling.ipynb](../notebooks/basics_modelling.ipynb) | Per submission, step 2 | Combine all per-submission parquet files, normalize flow metrics to discrete quarters, add time-intelligence columns, write `basics.parquet`. |
 | [feature_modelling.ipynb](../notebooks/feature_modelling.ipynb) | Per submission, step 3 | Load `basics.parquet`, apply the `src/stock_analysis/features/` functions, drop incomplete rows, write `features.parquet`. |
 | [full_company_info.ipynb](../notebooks/full_company_info.ipynb) | Supporting/reference | Build the company dimension dataset (`data/modelled/companies/companies.parquet`) from the SEC bulk submissions archive. Feeds `add_company_sector` in both facts pipelines. |
+| [build_watchlist.ipynb](../notebooks/build_watchlist.ipynb) | Screen → watchlist | Screen `bulk_features` into `data/modelled/watchlist/watchlist.parquet` via `build_watchlist()`. |
+| [refresh_ownership.ipynb](../notebooks/refresh_ownership.ipynb) | Watchlist → ownership | For the watchlist companies, refresh indexes and extract Form 4 insider transactions + 13D/13G beneficial owners into `data/modelled/`. |
 | [exploratory_analysis.ipynb](../notebooks/exploratory_analysis.ipynb) | Ad hoc | Scratch notebook for exploring whatever is currently under `data/modelled/`. |
+
+## Screening funnel
+
+Beyond the two facts pipelines, a **funnel** turns the broad bulk panel into a small monitored
+set: `bulk_features` (all traded companies) → **`build_watchlist`** (rank by a placeholder
+quality score, surface red flags) → **`watchlist`** (top companies, with reason + event date)
+→ **`refresh_ownership`** (Form 4 insiders + 13D/13G holders for those names, in company
+context). The bulk panel is the research/screen surface; the watchlist + ownership models are
+the "live" monitoring layer, and both feed the dashboard.
 
 ## Design decisions (captured for the future)
 

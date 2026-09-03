@@ -51,6 +51,24 @@ Items tagged `BUILT` in [../strategies/](../strategies/) were reconstructed from
 history, not read from source. Confirm against actual code before relying on them.
 [../data-models/](../data-models/) is the authoritative record of what is implemented.
 
+## TODO-7 — Define & backtest watchlist scorings
+The [watchlist](../data-models/watchlist.md) currently ranks on a **placeholder** composite
+(mean of Track A quality percentile ranks). Define real scoring scheme(s) from the feature set
+and backtest them (which quality signals, weights, red-flag veto rules, sector normalization),
+then replace the placeholder `watchlist_score`/`reason`. Keep the two-track separation — rank on
+quality, veto on integrity, never blend.
+
+## TODO-8 — Ownership follow-ons
+Built: Form 4 insider transactions + 13D/13G beneficial owners (see
+[../data-models/ownership.md](../data-models/ownership.md)). Deferred:
+
+- **13F institutional/activist "cloning" overlay** (S8 / manager-centric, needs a curated
+  manager whitelist) — postponed; different lens from the company-context funnel.
+- **Harmonized `ownership_activity` view** unifying insiders + holders for the dashboard — kept
+  as two native-grain tables for now (KISS).
+- **Insider cluster-buy detection** — aggregate code-`P` buys (≥ N distinct insiders in a
+  window), gated through Track A/B (S5). A modelling step on `insider_transactions`.
+
 ## TODO-6 — Storage/reconciliation evolutions (deferred by design)
 Rationale and recommended approaches are captured in
 [../architecture.md](../architecture.md#design-decisions-captured-for-the-future). Not
