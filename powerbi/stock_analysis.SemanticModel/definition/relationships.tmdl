@@ -1,0 +1,5 @@
+relationship 6342d4af-aba7-4a28-bc32-ca7cf9316d18
+	joinOnDateBehavior: datePartOnly
+	fromColumn: analysis.period_end
+	toColumn: LocalDateTable_7e0553ed-02b2-41df-b443-86ad9ee6445e.Date
+

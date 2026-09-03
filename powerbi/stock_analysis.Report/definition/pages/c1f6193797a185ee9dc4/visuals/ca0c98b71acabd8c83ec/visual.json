@@ -1,0 +1,132 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.11.0/schema.json",
+  "name": "ca0c98b71acabd8c83ec",
+  "position": {
+    "x": 9.5078922934076129,
+    "y": 0,
+    "z": 0,
+    "height": 280.48282265552461,
+    "width": 1190.8635097493036,
+    "tabOrder": 0
+  },
+  "visual": {
+    "visualType": "pivotTable",
+    "query": {
+      "queryState": {
+        "Columns": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "analysis"
+                    }
+                  },
+                  "Property": "calendar_period"
+                }
+              },
+              "queryRef": "analysis.calendar_period",
+              "nativeQueryRef": "calendar_period",
+              "active": true
+            }
+          ]
+        },
+        "Rows": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "analysis"
+                    }
+                  },
+                  "Property": "company_ticker"
+                }
+              },
+              "queryRef": "analysis.company_ticker",
+              "nativeQueryRef": "company_ticker",
+              "active": true
+            }
+          ]
+        },
+        "Values": {
+          "projections": [
+            {
+              "field": {
+                "Aggregation": {
+                  "Expression": {
+                    "Column": {
+                      "Expression": {
+                        "SourceRef": {
+                          "Entity": "analysis"
+                        }
+                      },
+                      "Property": "revenue"
+                    }
+                  },
+                  "Function": 0
+                }
+              },
+              "queryRef": "Sum(analysis.revenue)",
+              "nativeQueryRef": "Sum of revenue"
+            }
+          ]
+        }
+      }
+    },
+    "drillFilterOtherVisuals": true
+  },
+  "filterConfig": {
+    "filters": [
+      {
+        "name": "e6ce85c031d34e5e226a",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "analysis"
+              }
+            },
+            "Property": "company_ticker"
+          }
+        },
+        "type": "Categorical"
+      },
+      {
+        "name": "769a384a7d03256ce2de",
+        "field": {
+          "Aggregation": {
+            "Expression": {
+              "Column": {
+                "Expression": {
+                  "SourceRef": {
+                    "Entity": "analysis"
+                  }
+                },
+                "Property": "revenue"
+              }
+            },
+            "Function": 0
+          }
+        },
+        "type": "Advanced"
+      },
+      {
+        "name": "efb544dab51a3ad00ec4",
+        "field": {
+          "Column": {
+            "Expression": {
+              "SourceRef": {
+                "Entity": "analysis"
+              }
+            },
+            "Property": "calendar_period"
+          }
+        },
+        "type": "Categorical"
+      }
+    ]
+  }
+}

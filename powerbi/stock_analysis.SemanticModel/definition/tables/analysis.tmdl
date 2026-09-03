@@ -1,0 +1,160 @@
+table analysis
+	lineageTag: fc42848f-debb-4fe9-9fc7-312b445e2292
+
+	column 'Source.Name'
+		dataType: string
+		lineageTag: a139a5fe-0c5d-4461-b93d-366b99ccf987
+		summarizeBy: none
+		sourceColumn: Source.Name
+
+		annotation SummarizationSetBy = Automatic
+
+	column company_ticker
+		dataType: string
+		lineageTag: fefccfd5-a582-4456-b864-3729fc5817bb
+		summarizeBy: none
+		sourceColumn: company_ticker
+
+		annotation SummarizationSetBy = Automatic
+
+	column period_end
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 7629d8e2-423e-48ae-8379-92459a10915a
+		summarizeBy: none
+		sourceColumn: period_end
+
+		variation Variation
+			isDefault
+			relationship: 6342d4af-aba7-4a28-bc32-ca7cf9316d18
+			defaultHierarchy: LocalDateTable_7e0553ed-02b2-41df-b443-86ad9ee6445e.'Date Hierarchy'
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column fiscal_year
+		dataType: int64
+		formatString: 0
+		lineageTag: 11022e04-5b03-4d84-a11a-06a22125e143
+		summarizeBy: sum
+		sourceColumn: fiscal_year
+
+		annotation SummarizationSetBy = Automatic
+
+	column fiscal_quarter
+		dataType: int64
+		formatString: 0
+		lineageTag: 9a0d4233-dad1-4138-98e3-219da32d53d4
+		summarizeBy: sum
+		sourceColumn: fiscal_quarter
+
+		annotation SummarizationSetBy = Automatic
+
+	column revenue
+		dataType: int64
+		formatString: 0
+		lineageTag: 7c3977c8-3304-4b8c-bc06-60456f77e78a
+		summarizeBy: sum
+		sourceColumn: revenue
+
+		annotation SummarizationSetBy = Automatic
+
+	column revenue_ttm
+		dataType: int64
+		formatString: 0
+		lineageTag: 967cc41d-7200-43ee-a9d2-b13a4a324290
+		summarizeBy: sum
+		sourceColumn: revenue_ttm
+
+		annotation SummarizationSetBy = Automatic
+
+	column net_income_ttm
+		dataType: int64
+		formatString: 0
+		lineageTag: 3cd65717-ddfa-402c-b489-b77487e978df
+		summarizeBy: sum
+		sourceColumn: net_income_ttm
+
+		annotation SummarizationSetBy = Automatic
+
+	column operating_income_ttm
+		dataType: int64
+		formatString: 0
+		lineageTag: 7cd76376-457b-4998-a38d-fcca59ff4dbe
+		summarizeBy: sum
+		sourceColumn: operating_income_ttm
+
+		annotation SummarizationSetBy = Automatic
+
+	column operating_cash_flow_ttm
+		dataType: int64
+		formatString: 0
+		lineageTag: 04c416dd-6834-4ce9-9740-fb42ab055443
+		summarizeBy: sum
+		sourceColumn: operating_cash_flow_ttm
+
+		annotation SummarizationSetBy = Automatic
+
+	column revenue_trend_rolling_12_months
+		dataType: double
+		lineageTag: 93589e69-76f1-4cb3-8a95-79b2386d218d
+		summarizeBy: sum
+		sourceColumn: revenue_trend_rolling_12_months
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column rule_of_40
+		dataType: double
+		lineageTag: 042d71ab-1a5b-498d-9f4d-32794c87b2c4
+		summarizeBy: sum
+		sourceColumn: rule_of_40
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column calendar_quarter
+		dataType: string
+		lineageTag: be04840f-b446-4fa4-b066-fa502a3a9d9a
+		summarizeBy: none
+		sourceColumn: calendar_quarter
+
+		annotation SummarizationSetBy = Automatic
+
+	column fiscal_period
+		dataType: string
+		lineageTag: ebee1700-9b4c-4b19-9b21-5da514e74ac6
+		summarizeBy: none
+		sourceColumn: fiscal_period
+
+		annotation SummarizationSetBy = Automatic
+
+	column calendar_period
+		dataType: string
+		lineageTag: ab4b75a3-ca10-49c7-b0aa-867ac6391714
+		summarizeBy: none
+		sourceColumn: calendar_period
+
+		annotation SummarizationSetBy = Automatic
+
+	partition analysis = m
+		mode: import
+		source =
+				let
+				  Source = Folder.Files("C:\code\playground\stock_analysis\data\modelled\features"),
+				    #"Filtered Hidden Files1" = Table.SelectRows(Source, each [Attributes]?[Hidden]? <> true),
+				    #"Invoke Custom Function1" = Table.AddColumn(#"Filtered Hidden Files1", "Transform File (2)", each #"Transform File (2)"([Content])),
+				    #"Renamed Columns1" = Table.RenameColumns(#"Invoke Custom Function1", {"Name", "Source.Name"}),
+				    #"Removed Other Columns1" = Table.SelectColumns(#"Renamed Columns1", {"Source.Name", "Transform File (2)"}),
+				    #"Expanded Table Column1" = Table.ExpandTableColumn(#"Removed Other Columns1", "Transform File (2)", Table.ColumnNames(#"Transform File (2)"(#"Sample File (2)"))),
+				    #"Changed Type" = Table.TransformColumnTypes(#"Expanded Table Column1",{{"Source.Name", type text}, {"company_ticker", type text}, {"period_end", type date}, {"fiscal_year", Int64.Type}, {"fiscal_quarter", Int64.Type}, {"revenue", Int64.Type}, {"revenue_ttm", Int64.Type}, {"net_income_ttm", Int64.Type}, {"operating_income_ttm", Int64.Type}, {"operating_cash_flow_ttm", Int64.Type}, {"revenue_trend_rolling_12_months", type number}, {"rule_of_40", type number}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+
+	annotation PBI_NavigationStepName = Navigation
+

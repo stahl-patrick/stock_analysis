@@ -5,3 +5,8 @@ __pycache__/
 src/*.egg-info/
 data/
 temp/
+
+# Power BI (machine-specific local state / cache)
+**/.pbi/localSettings.json
+**/.pbi/cache.abf
+**/*.abf

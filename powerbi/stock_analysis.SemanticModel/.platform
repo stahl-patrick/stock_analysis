@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "SemanticModel",
+    "displayName": "stock_analysis"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "4f7469b8-1376-4a4f-831c-88ad5f9112e2"
+  }
+}
