@@ -13,6 +13,11 @@ The two flows use different data sources and different quarterization code, but 
 at the `basics` schema: both produce a `basics` frame with identical columns, which both
 feed into the same `src/stock_analysis/features/` functions.
 
+A third supporting flow ingests the latest Stooq US daily bulk archive, computes rolling market
+features, maps Stooq securities to SEC companies, and aligns the latest available trading row to
+each filing date. See [market-data.md](data-models/market-data.md). The latest-only archive is for
+current screening and retrospective exploration, not point-in-time backtesting.
+
 ```mermaid
 flowchart TD
     subgraph Bulk["Bulk flow (all in refresh_bulk_company_facts.ipynb)"]
@@ -90,6 +95,10 @@ Two caveats:
 | `data/modelled/watchlist/watchlist.parquet` | Monitoring watchlist screened from `bulk_features` by a placeholder composite score. Written by `build_watchlist.ipynb`. See [data-models/watchlist.md](data-models/watchlist.md). |
 | `data/modelled/insider_transactions/insider_transactions.parquet` | Form 4 insider transactions for watchlist companies. Written by `refresh_ownership.ipynb`. See [data-models/ownership.md](data-models/ownership.md). |
 | `data/modelled/beneficial_owners/beneficial_owners.parquet` | Schedule 13D/13G >5% holders for watchlist companies. Written by `refresh_ownership.ipynb`. See [data-models/ownership.md](data-models/ownership.md). |
+| `data/raw/stooq/d_us_txt.zip` | Latest operator-supplied or directly downloaded Stooq US daily bulk archive. Gitignored and replaced atomically after validation. |
+| `data/modelled/market_data/daily_prices.parquet` | Normalized Stooq daily OHLCV for US stocks and ETFs. |
+| `data/modelled/market_data/daily_market_features.parquet` | Daily prices plus dollar volume, 63-session median liquidity, MA200, and 12-minus-1 price momentum. |
+| `data/modelled/market_features/bulk_features.parquet` | **Market fact** (`cik` × `period_end`): filing-date-aligned price, market cap, FCF yield, liquidity, MA200, and momentum. |
 | `temp/bulk_company_basics_concepts.parquet` | XBRL concept inventory (taxonomy/concept/label + company/fact counts) discovered while parsing the bulk snapshot. Diagnostic, not part of the `basics` data model — kept out of `data/modelled/` on purpose. |
 | `temp/bulk_company_basics_summary.json` | Run summary for the bulk parser: files seen, companies written/skipped, skip reasons. Same diagnostic-only treatment. |
 
@@ -105,6 +114,7 @@ Two caveats:
 | [full_company_info.ipynb](../notebooks/full_company_info.ipynb) | Supporting/reference | Build the company dimension dataset (`data/modelled/companies/companies.parquet`) from the SEC bulk submissions archive. Feeds `add_company_sector` in both facts pipelines. |
 | [build_watchlist.ipynb](../notebooks/build_watchlist.ipynb) | Screen → watchlist | Screen `bulk_features` into `data/modelled/watchlist/watchlist.parquet` via `build_watchlist()`. |
 | [refresh_ownership.ipynb](../notebooks/refresh_ownership.ipynb) | Watchlist → ownership | For the watchlist companies, refresh indexes and extract Form 4 insider transactions + 13D/13G beneficial owners into `data/modelled/`. |
+| [refresh_stooq_market_data.ipynb](../notebooks/refresh_stooq_market_data.ipynb) | Stooq market data | Validate/acquire the latest bulk ZIP, extract daily prices, calculate rolling market features, map stocks to SEC companies, and enrich bulk filing features. |
 | [exploratory_analysis.ipynb](../notebooks/exploratory_analysis.ipynb) | Ad hoc | Scratch notebook for exploring whatever is currently under `data/modelled/`. |
 
 ## Screening funnel

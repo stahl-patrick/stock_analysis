@@ -4,16 +4,15 @@ Actionable, specced items. Ordered by dependency, not priority. When an item shi
 description into [../data-models/](../data-models/) (or [../strategies/](../strategies/) if it's a
 strategy) and delete it here.
 
-## TODO-1 — Integrate historical + current price/volume data
-**Blocks:** market cap, FCF yield, valuation-vs-own-history, MA200 filter, momentum, universe
-liquidity filters, S4, S7.
+## TODO-1 — Make market data point-in-time and total-return capable
 
-- NYSE/Nasdaq daily, currently ~1 week lag
-- Requires split and dividend adjustment
-- Requires point-in-time storage — no forward-looking adjusted series
-- Accept: fast-track filing-triggered signals stay out of scope until lag closes
+Latest Stooq US daily OHLCV ingestion, market cap, FCF yield, MA200, price momentum, and
+price/liquidity universe filters are implemented. Remaining before research-grade backtesting:
 
-*This is the highest-leverage item. Several other TODOs and strategies are blocked on it.*
+- retain source/bar versions so later Stooq adjustments cannot rewrite history silently;
+- add dividend/total-return support;
+- source reliable delisting returns and historical membership to control survivorship bias;
+- keep filing-triggered fast-track signals out of scope while source data remains delayed.
 
 ## TODO-2 — Implement Lynch category buckets
 - Start with **fast growers + stalwarts** — map to existing quality/growth signals
@@ -30,7 +29,7 @@ Candidates:
 
 | Indicator | Data source |
 |---|---|
-| Index vs MA200 trend | Non-EDGAR (price data — blocked on TODO-1) |
+| Index vs MA200 trend | Stooq market data (company MA200 built; index regime definition remains) |
 | Credit spreads (HY OAS) | Non-EDGAR (FRED) |
 | Rate direction | Non-EDGAR (FRED) |
 | M&A deal volume | Non-EDGAR |
@@ -82,14 +81,13 @@ urgent; revisit when scale or a bulk refresh forces them:
   overlapping `(cik, period_end)`, with a divergence flag) or keep them separate by role,
   before a bulk refresh makes their overlap live.
 
-## Data-model TODOs (blocked on external data)
+## Data-model TODOs
 
-Carried from the feature implementation. All need data the current `basics`/`features` pipelines
-don't have:
+Carried from the feature implementation:
 
-- **Market cap / stock price data source** (blocked on TODO-1). Once one exists: add real FCF Yield
-  (`fcf_ttm / market_cap`) to `quality_fcf.py`, and consider the classic market-cap-based Altman
-  Z-score (manufacturers) alongside the current book-value-only Z''.
+- **Classic Altman Z for manufacturers.** Market cap and FCF yield now exist through the Stooq
+  integration; decide whether to add the classic market-value Altman model alongside the current
+  book-value-only Z''.
 - ~~**Industry/SIC-based gating.**~~ **Done.** Sector + gate flags are derived on the
   [companies dimension](../data-models/companies.md) (`add_sector_classification`), and
   `add_company_sector` attaches the `is_financial`/`is_utility`/`is_physical_goods` flags to
@@ -97,4 +95,4 @@ don't have:
   `red_flag_inventory_revenue_divergence.py` now gates on `is_physical_goods` instead of the
   null-inventory proxy. Remaining sector work (broader accrual/distress exclusion,
   manufacturer-specific classic Z, sector+quarter cross-sectional normalization) is tracked
-  under TODO-2 and the price-data item above.
+  under TODO-2 and the Altman item above.

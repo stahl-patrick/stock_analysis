@@ -22,49 +22,81 @@ RED_FLAG_COLUMNS = [
     "inventory_revenue_divergence_flag",
 ]
 
+MARKET_FILTER_COLUMNS = [
+    "close",
+    "market_cap",
+    "median_dollar_volume_63d",
+]
+
+MARKET_OUTPUT_COLUMNS = [
+    "trade_date",
+    "close",
+    "market_cap",
+    "fcf_yield",
+    "median_dollar_volume_63d",
+    "moving_average_200d",
+    "above_moving_average_200d",
+    "momentum_12_1_price_return",
+]
+
 _PLACEHOLDER_REASON = "composite_quality_score (placeholder — see watchlist scoring TODO)"
 
 
 def _percentile_rank(column: str) -> pl.Expr:
-    """Cross-sectional percentile rank in (0, 1] for one column; nulls → 0.5 (neutral)
-    so a single missing signal neither helps nor sinks a company."""
+    """Cross-sectional percentile rank in (0, 1]; nulls are neutral."""
     return (pl.col(column).rank() / pl.col(column).count()).fill_null(0.5)
 
 
 def _compute_watchlist_score(latest: pl.DataFrame) -> pl.DataFrame:
-    """PLACEHOLDER composite score: the mean of the quality columns' percentile ranks.
-
-    Intentionally a stand-in; defining and backtesting real scorings is a tracked roadmap
-    item (docs/roadmap/todos.md). Two-track doctrine holds: only Track A quality signals
-    feed the score; Track B red flags are surfaced separately, never blended in.
-    """
-    present = [c for c in QUALITY_SCORE_COLUMNS if c in latest.columns]
-    score = pl.mean_horizontal([_percentile_rank(c) for c in present])
+    """Compute the placeholder quality-only composite score."""
+    present = [column for column in QUALITY_SCORE_COLUMNS if column in latest.columns]
+    score = pl.mean_horizontal([_percentile_rank(column) for column in present])
     return latest.with_columns(score.alias("watchlist_score"))
+
+
+def _apply_market_filters(
+    latest: pl.DataFrame,
+    *,
+    minimum_price: float,
+    minimum_market_cap: float,
+    minimum_median_dollar_volume: float,
+) -> pl.DataFrame:
+    present = [column for column in MARKET_FILTER_COLUMNS if column in latest.columns]
+    if not present:
+        return latest
+    if len(present) != len(MARKET_FILTER_COLUMNS):
+        missing = sorted(set(MARKET_FILTER_COLUMNS) - set(present))
+        raise ValueError(f"market screening columns are incomplete; missing: {missing}")
+    return latest.filter(
+        (pl.col("close") >= minimum_price)
+        & (pl.col("market_cap") >= minimum_market_cap)
+        & (pl.col("median_dollar_volume_63d") >= minimum_median_dollar_volume)
+    )
 
 
 def build_watchlist(
     quality_features: pl.DataFrame,
     red_flags: pl.DataFrame,
     companies: pl.DataFrame,
+    market_features: pl.DataFrame | None = None,
     top_n: int = 100,
+    *,
+    minimum_price: float = 5.0,
+    minimum_market_cap: float = 300_000_000.0,
+    minimum_median_dollar_volume: float = 1_000_000.0,
 ) -> pl.DataFrame:
-    """Select the top `top_n` companies into a watchlist from the star-schema fact tables.
+    """Select the top companies from the star-schema fact tables.
 
-    Joins the two track fact tables on `(cik, period_end)` and the `companies` dimension on
-    `cik`, takes the latest quarter per company, ranks by a placeholder composite quality
-    score, and annotates each row with a `reason`, the triggering `event_date` (filing
-    date), and any active Track B red flags. Pure: frames in, one row per selected company out.
-
-    Requires: `quality_features` with `cik`, `period_end`, `filing_date` + the
-    `QUALITY_SCORE_COLUMNS`; `red_flags` with `cik`, `period_end` + the `RED_FLAG_COLUMNS`;
-    `companies` with `cik`, `company_name`, `sector`, `tickers`.
+    Quality and red-flag facts are required. When the optional market fact is supplied,
+    the latest rows must pass the price, market-cap, and liquidity floors before ranking.
     """
     latest = (
         quality_features.sort(["cik", "period_end"])
         .unique(subset=["cik"], keep="last", maintain_order=True)
         .join(red_flags, on=["cik", "period_end"], how="left")
     )
+    if market_features is not None:
+        latest = latest.join(market_features, on=["cik", "period_end"], how="left")
 
     dimension = companies.select(
         "cik",
@@ -73,6 +105,12 @@ def build_watchlist(
         pl.col("tickers").str.split("|").list.first().alias("company_ticker"),
     ).unique(subset=["cik"], keep="first")
     latest = latest.join(dimension, on="cik", how="left")
+    latest = _apply_market_filters(
+        latest,
+        minimum_price=minimum_price,
+        minimum_market_cap=minimum_market_cap,
+        minimum_median_dollar_volume=minimum_median_dollar_volume,
+    )
 
     scored = _compute_watchlist_score(latest).with_columns(
         pl.col("watchlist_score")
@@ -80,7 +118,6 @@ def build_watchlist(
         .cast(pl.Int64)
         .alias("score_rank")
     )
-
     active_flags = pl.concat_list(
         [
             pl.when(pl.col(flag).fill_null(False))
@@ -112,7 +149,8 @@ def build_watchlist(
         "reason",
         "red_flags",
         "red_flag_count",
-        *[c for c in QUALITY_SCORE_COLUMNS if c in selected.columns],
+        *[column for column in QUALITY_SCORE_COLUMNS if column in selected.columns],
+        *[column for column in MARKET_OUTPUT_COLUMNS if column in selected.columns],
         "asof_period_end",
         "event_date",
     )

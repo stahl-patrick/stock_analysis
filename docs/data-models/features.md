@@ -48,7 +48,7 @@ call: `basics` in, TTM/trend/rule_of_40 + every Track A/B feature below out, in 
 | File | Columns added | Calculation |
 |---|---|---|
 | [quality_gross_profitability.py](../../src/stock_analysis/features/quality_gross_profitability.py) | `gross_profitability` | Novy-Marx (2013): TTM (revenue − cost_of_revenue) / avg4(total_assets). |
-| [quality_fcf.py](../../src/stock_analysis/features/quality_fcf.py) | `fcf`, `fcf_ttm`, `fcf_margin`, `fcf_margin_trend` | Free cash flow (operating cash flow − capex), its TTM margin, and YoY margin trend. FCF *Yield* (FCF/market cap) is a roadmap item — no price data source yet. |
+| [quality_fcf.py](../../src/stock_analysis/features/quality_fcf.py) + [market-data alignment](../../src/stock_analysis/market_data/align_market_features_to_fundamentals.py) | `fcf`, `fcf_ttm`, `fcf_margin`, `fcf_margin_trend`, `fcf_yield` | Free cash flow (operating cash flow − capex), its TTM margin and YoY trend, then `fcf_ttm / market_cap` after filing-date market alignment. |
 | [quality_piotroski_f_score.py](../../src/stock_analysis/features/quality_piotroski_f_score.py) | `piotroski_f_score` (0-9) | TTM-based, quarterly-updated adaptation of the 9 binary Piotroski components (profitability, leverage/liquidity/funding, operating efficiency). Missing inputs count as "not met" rather than nulling the score. |
 | [quality_net_share_issuance.py](../../src/stock_analysis/features/quality_net_share_issuance.py) | `net_share_issuance` | Negative of YoY `common_shares_outstanding` growth; buybacks positive, dilution negative. |
 | [quality_roa_stability.py](../../src/stock_analysis/features/quality_roa_stability.py) | `roa_ttm`, `roa_volatility_12q` | TTM ROA level plus rolling 12-quarter std of quarterly ROA (stability). |
@@ -84,6 +84,11 @@ Both pipelines write the same split schema, one file per pipeline:
 The bulk `basics` (`data/modelled/basics/bulk_company_basics.parquet`) has the same slim schema
 as per-submission `basics` (one row per company/quarter instead of per submission), and feeds
 the same `add_all_features` → `split_feature_tables`.
+
+The Stooq flow writes `close`, `market_cap`, `fcf_yield`, liquidity, MA200, and momentum to the
+separate `market_features` fact described in [market-data.md](market-data.md). Join it to
+`quality_features` on `(cik, period_end)`. These values are retrospective because only the latest
+adjusted Stooq archive is retained.
 
 ## Tests
 

@@ -72,8 +72,9 @@ human inspection, not a trade signal.
 | Constraint | Impact |
 |---|---|
 | **Non-GAAP margin is not in XBRL** | Lives as unstructured text in 8-K press-release exhibits. Any XBRL Rule of 40 will diverge from headline figures. FCF margin used instead |
-| **Market cap absent from EDGAR** | Breaks true FCF Yield and the MVE/TL term in original Altman Z. Substitutes: FCF/Assets, Z″ variant |
-| **Price data ~1 week lag** | Sufficient for MA200 and 12-1 momentum. Insufficient for filing-triggered fast-track signals — EAR is unmeasurable, PEAD partially dissipates |
+| **Market data is latest-only Stooq history** | Market cap and FCF Yield are available, but retrospective adjusted history is not point-in-time safe and excludes dividend total return |
+| **Price data ~1 week lag** | Sufficient for current MA200 and 12-1 price momentum. Insufficient for filing-triggered fast-track signals — EAR is unmeasurable, PEAD partially dissipates |
+| **Incomplete delisted coverage** | Stooq is not a survivorship-free source; distress backtests remain invalid until delisting returns and historical universe membership are added |
 | **XBRL history starts 2009** | Single-and-a-bit regime cycle. Constrains regime-conditioned backtesting and amplifies multiple-testing risk |
 | **13F reporting lag** | 45 days. Long-holding-period managers only; excludes anything with faster turnover |
 

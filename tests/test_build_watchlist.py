@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import date
 
 import polars as pl
+import pytest
 
 from stock_analysis.watchlist.build_watchlist import (
     QUALITY_SCORE_COLUMNS,
@@ -65,8 +66,14 @@ def _companies() -> pl.DataFrame:
     )
 
 
-def _build(top_n):
-    return build_watchlist(_quality_features(), _red_flags(), _companies(), top_n=top_n)
+def _build(top_n, market_features=None):
+    return build_watchlist(
+        _quality_features(),
+        _red_flags(),
+        _companies(),
+        market_features,
+        top_n=top_n,
+    )
 
 
 def test_top_n_selection_and_ranking():
@@ -96,3 +103,25 @@ def test_reason_event_date_and_red_flags_populated():
     assert b["red_flags"] == "altman_z_score_flag"
     assert a["red_flag_count"] == 0
     assert a["red_flags"] == ""
+
+
+def test_market_filters_apply_when_market_columns_are_present():
+    market_features = _quality_features().select("cik", "period_end").with_columns(
+        pl.when(pl.col("cik") == "0000000001").then(10.0).otherwise(4.0).alias("close"),
+        pl.lit(500_000_000.0).alias("market_cap"),
+        pl.lit(2_000_000.0).alias("median_dollar_volume_63d"),
+    )
+
+    wl = _build(3, market_features)
+
+    assert wl["company_ticker"].to_list() == ["AAA"]
+    assert wl["close"].to_list() == [10.0]
+
+
+def test_partial_market_columns_raise():
+    market_features = _quality_features().select("cik", "period_end").with_columns(
+        pl.lit(10.0).alias("close")
+    )
+
+    with pytest.raises(ValueError, match="market screening columns are incomplete"):
+        _build(3, market_features)
