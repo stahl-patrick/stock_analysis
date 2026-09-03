@@ -19,7 +19,7 @@ def add_roa_stability(basics: pl.DataFrame) -> pl.DataFrame:
     """
     roa_ttm = ttm_expr("net_income") / avg4_expr("total_assets")
     quarterly_roa = pl.col("net_income") / pl.col("total_assets")
-    roa_volatility_12q = quarterly_roa.rolling_std(window_size=12).over("company_ticker")
+    roa_volatility_12q = quarterly_roa.rolling_std(window_size=12).over("cik")
     return basics.with_columns(
         roa_ttm.alias("roa_ttm"),
         roa_volatility_12q.alias("roa_volatility_12q"),

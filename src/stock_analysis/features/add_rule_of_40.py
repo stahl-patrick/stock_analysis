@@ -17,6 +17,6 @@ def add_rule_of_40(basics: pl.DataFrame) -> pl.DataFrame:
     """
     revenue_ttm = ttm_expr("revenue")
     operating_income_ttm = ttm_expr("operating_income")
-    revenue_growth = (revenue_ttm / revenue_ttm.shift(4).over("company_ticker") - 1) * 100
+    revenue_growth = (revenue_ttm / revenue_ttm.shift(4).over("cik") - 1) * 100
     operating_margin = (operating_income_ttm / revenue_ttm) * 100
     return basics.with_columns((revenue_growth + operating_margin).alias("rule_of_40"))

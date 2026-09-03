@@ -65,7 +65,7 @@ def _discrete_basics_frame() -> pl.DataFrame:
     for row, (fiscal_year, fiscal_quarter, *_rest) in zip(rows, MSFT_QUARTERS):
         row["company_ticker"] = "MSFT"
         row["form"] = "10-K" if fiscal_quarter == 4 else "10-Q"
-    return pl.DataFrame(rows).with_columns(pl.col("fiscal_quarter").cast(pl.Int8))
+    return pl.DataFrame(rows).with_columns(pl.col("fiscal_quarter").cast(pl.Int8), pl.lit("0000789019").alias("cik"))
 
 
 def _raw_as_filed_frame() -> pl.DataFrame:
@@ -112,7 +112,7 @@ def _raw_as_filed_frame() -> pl.DataFrame:
                     "operating_cash_flow": ocf,
                 }
             )
-    return pl.DataFrame(rows).with_columns(pl.col("fiscal_quarter").cast(pl.Int8))
+    return pl.DataFrame(rows).with_columns(pl.col("fiscal_quarter").cast(pl.Int8), pl.lit("0000789019").alias("cik"))
 
 
 def test_normalize_discrete_quarters_derives_q4_from_fy_total():

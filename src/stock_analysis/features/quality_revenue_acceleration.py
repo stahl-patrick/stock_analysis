@@ -19,14 +19,14 @@ def add_revenue_acceleration(basics: pl.DataFrame) -> pl.DataFrame:
     Requires `basics` to have `revenue` and `cost_of_revenue`.
     """
     revenue_ttm = ttm_expr("revenue")
-    revenue_growth_ttm = revenue_ttm / revenue_ttm.shift(4).over("company_ticker") - 1
+    revenue_growth_ttm = revenue_ttm / revenue_ttm.shift(4).over("cik") - 1
     revenue_acceleration = revenue_growth_ttm - revenue_growth_ttm.shift(1).over(
-        "company_ticker"
+        "cik"
     )
     cost_of_revenue_ttm = ttm_expr("cost_of_revenue")
     gross_margin_ttm = (revenue_ttm - cost_of_revenue_ttm) / revenue_ttm
     gross_margin_stable_or_rising = gross_margin_ttm >= gross_margin_ttm.shift(4).over(
-        "company_ticker"
+        "cik"
     )
     revenue_acceleration_gated = pl.when(gross_margin_stable_or_rising).then(
         revenue_acceleration

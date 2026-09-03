@@ -10,7 +10,12 @@ from __future__ import annotations
 import polars as pl
 import pytest
 
-from stock_analysis.basics.add_company_sector import add_company_sector, sic_to_sector
+from stock_analysis.basics.add_company_sector import (
+    GATE_FLAG_COLUMNS,
+    add_company_sector,
+    add_sector_classification,
+    sic_to_sector,
+)
 from stock_analysis.features.red_flag_altman_z_score import add_altman_z_score
 from stock_analysis.features.red_flag_inventory_revenue_divergence import (
     add_inventory_revenue_divergence,
@@ -57,12 +62,27 @@ def test_sic_to_sector_oracle():
     assert sic_to_sector(None) == "unknown"
 
 
-def test_add_company_sector_mapping_and_flags():
-    result = add_company_sector(_basics(), _companies()).sort("cik")
+def test_add_sector_classification_maps_dimension():
+    """Sector + flags are derived onto the company dimension (source of truth)."""
+    result = add_sector_classification(_companies()).sort("cik")
     for i, (sic, sector, is_fin, is_util, is_goods) in enumerate(SECTOR_CASES):
         row = result.row(i, named=True)
         assert row["sic"] == sic
         assert row["sector"] == sector, f"sic {sic}"
+        assert row["is_financial"] == is_fin, f"sic {sic}"
+        assert row["is_utility"] == is_util, f"sic {sic}"
+        assert row["is_physical_goods"] == is_goods, f"sic {sic}"
+
+
+def test_add_company_sector_attaches_flags_only():
+    """The compute join attaches only the gate flags to basics — sector/sic stay on
+    the dimension, not duplicated onto fact rows."""
+    result = add_company_sector(_basics(), _companies()).sort("cik")
+    assert set(GATE_FLAG_COLUMNS).issubset(result.columns)
+    assert "sector" not in result.columns
+    assert "sic" not in result.columns
+    for i, (sic, _sector, is_fin, is_util, is_goods) in enumerate(SECTOR_CASES):
+        row = result.row(i, named=True)
         assert row["is_financial"] == is_fin, f"sic {sic}"
         assert row["is_utility"] == is_util, f"sic {sic}"
         assert row["is_physical_goods"] == is_goods, f"sic {sic}"
@@ -76,12 +96,9 @@ def test_add_company_sector_is_additive_and_never_drops_rows():
 
 
 def test_add_company_sector_left_join_keeps_unmatched_cik():
-    """A CIK absent from the company dimension keeps its row: null SIC, sector
-    'unknown', all gate flags False."""
+    """A CIK absent from the company dimension keeps its row with all gate flags False."""
     basics = pl.DataFrame({"cik": ["9999999999"]})  # not in _companies()
     row = add_company_sector(basics, _companies()).row(0, named=True)
-    assert row["sic"] is None
-    assert row["sector"] == "unknown"
     assert row["is_financial"] is False
     assert row["is_utility"] is False
     assert row["is_physical_goods"] is False
@@ -97,6 +114,7 @@ def _twelve_quarter_frame(is_financial: bool, is_physical_goods: bool) -> pl.Dat
     for i in range(n):
         rows.append(
             {
+                "cik": "0000000001",
                 "company_ticker": "TESTCO",
                 "period_end": i,
                 # inputs for both features

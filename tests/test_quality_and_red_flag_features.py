@@ -72,6 +72,7 @@ def basics() -> pl.DataFrame:
         fiscal_quarter = (i % 4) + 1
         rows.append(
             {
+                "cik": "0000000001",
                 "company_ticker": "TESTCO",
                 "period_end": _quarter_end(i),
                 "fiscal_year": str(2022 + i // 4),

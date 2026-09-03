@@ -21,7 +21,7 @@ def normalize_discrete_quarters(
       sequence) or discrete; YTD years derive Q4 as `FY - 9mo YTD`, discrete
       years use the same `FY - (Q1+Q2+Q3)` rule as `discrete_10q_metrics`.
 
-    Requires `company_ticker`, `fiscal_year`, `fiscal_quarter`, `form`, and
+    Requires `cik`, `fiscal_year`, `fiscal_quarter`, `form`, and
     `period_end` columns. Balance-sheet (point-in-time) metrics need no
     normalization and should not be passed here.
     """
@@ -30,12 +30,12 @@ def normalize_discrete_quarters(
 
     q1_q3 = (
         df.filter(q_form)
-        .group_by("company_ticker", "fiscal_year")
+        .group_by("cik", "fiscal_year")
         .agg([pl.col(m).sum().alias(f"{m}_q13") for m in discrete_10q_metrics])
     )
 
     normalized = (
-        df.join(q1_q3, on=["company_ticker", "fiscal_year"], how="left")
+        df.join(q1_q3, on=["cik", "fiscal_year"], how="left")
         .with_columns(
             [
                 pl.when(k_form)
@@ -50,8 +50,8 @@ def normalize_discrete_quarters(
 
     ytd_flags = (
         df.filter(q_form)
-        .sort("company_ticker", "fiscal_year", "fiscal_quarter")
-        .group_by("company_ticker", "fiscal_year", maintain_order=True)
+        .sort("cik", "fiscal_year", "fiscal_quarter")
+        .group_by("cik", "fiscal_year", maintain_order=True)
         .agg(
             [
                 (pl.col(m).diff().drop_nulls() >= 0).all().alias(f"{m}_is_ytd")
@@ -61,17 +61,17 @@ def normalize_discrete_quarters(
     )
 
     normalized = normalized.join(
-        ytd_flags, on=["company_ticker", "fiscal_year"], how="left"
-    ).sort("company_ticker", "fiscal_year", "fiscal_quarter")
+        ytd_flags, on=["cik", "fiscal_year"], how="left"
+    ).sort("cik", "fiscal_year", "fiscal_quarter")
 
     for m in cumulative_10q_metrics:
-        prev_in_year = pl.col(m).shift(1).over(["company_ticker", "fiscal_year"])
+        prev_in_year = pl.col(m).shift(1).over(["cik", "fiscal_year"])
         sum_q13 = (
             pl.when(q_form)
             .then(pl.col(m))
             .otherwise(0.0)
             .sum()
-            .over(["company_ticker", "fiscal_year"])
+            .over(["cik", "fiscal_year"])
         )
         is_ytd = pl.col(f"{m}_is_ytd").fill_null(True)
         normalized = normalized.with_columns(
@@ -82,5 +82,5 @@ def normalize_discrete_quarters(
         )
 
     return normalized.drop([f"{m}_is_ytd" for m in cumulative_10q_metrics]).sort(
-        "company_ticker", "period_end"
+        "cik", "period_end"
     )

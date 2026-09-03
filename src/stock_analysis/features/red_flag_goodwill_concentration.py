@@ -23,7 +23,7 @@ def add_goodwill_concentration(basics: pl.DataFrame) -> pl.DataFrame:
     goodwill_concentration = pl.col("goodwill") / pl.col("total_assets")
     goodwill_impairment_trailing_3y = pl.col("goodwill_impairment").rolling_sum(
         window_size=12
-    ).over("company_ticker")
+    ).over("cik")
     return basics.with_columns(
         goodwill_concentration.alias("goodwill_concentration"),
         goodwill_impairment_trailing_3y.alias("goodwill_impairment_trailing_3y"),

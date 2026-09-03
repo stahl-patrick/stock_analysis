@@ -26,7 +26,7 @@ def add_fcf(basics: pl.DataFrame) -> pl.DataFrame:
     fcf_ttm = ttm_expr("operating_cash_flow") - ttm_expr("capex")
     revenue_ttm = ttm_expr("revenue")
     fcf_margin = fcf_ttm / revenue_ttm
-    fcf_margin_trend = fcf_margin - fcf_margin.shift(4).over("company_ticker")
+    fcf_margin_trend = fcf_margin - fcf_margin.shift(4).over("cik")
     return basics.with_columns(
         fcf.alias("fcf"),
         fcf_ttm.alias("fcf_ttm"),

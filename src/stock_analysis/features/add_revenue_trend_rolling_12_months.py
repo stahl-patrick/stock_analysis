@@ -16,7 +16,7 @@ def add_revenue_trend_rolling_12_months(basics: pl.DataFrame) -> pl.DataFrame:
     """
     revenue_ttm = ttm_expr("revenue")
     return basics.with_columns(
-        (revenue_ttm / revenue_ttm.shift(4).over("company_ticker") - 1).alias(
+        (revenue_ttm / revenue_ttm.shift(4).over("cik") - 1).alias(
             "revenue_trend_rolling_12_months"
         )
     )

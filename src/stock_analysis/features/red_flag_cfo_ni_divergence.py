@@ -18,7 +18,7 @@ def add_cfo_ni_divergence_trend(basics: pl.DataFrame) -> pl.DataFrame:
     """
     quarterly_divergence = (pl.col("net_income") > pl.col("operating_cash_flow")).cast(pl.Int8)
     cfo_ni_divergence_count_8q = quarterly_divergence.rolling_sum(window_size=8).over(
-        "company_ticker"
+        "cik"
     )
     return basics.with_columns(
         cfo_ni_divergence_count_8q.alias("cfo_ni_divergence_count_8q"),

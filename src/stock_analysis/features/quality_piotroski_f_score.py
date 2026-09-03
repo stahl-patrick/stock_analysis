@@ -49,27 +49,27 @@ def add_piotroski_f_score(basics: pl.DataFrame) -> pl.DataFrame:
     profitability = (roa_ttm > 0).fill_null(False).cast(pl.Int8)
     positive_ocf = (ocf_ttm > 0).fill_null(False).cast(pl.Int8)
     roa_improving = (
-        (roa_ttm > roa_ttm.shift(4).over("company_ticker")).fill_null(False).cast(pl.Int8)
+        (roa_ttm > roa_ttm.shift(4).over("cik")).fill_null(False).cast(pl.Int8)
     )
     earnings_quality = (ocf_ttm > net_income_ttm).fill_null(False).cast(pl.Int8)
     leverage_not_increasing = (
-        (leverage <= leverage.shift(4).over("company_ticker")).fill_null(False).cast(pl.Int8)
+        (leverage <= leverage.shift(4).over("cik")).fill_null(False).cast(pl.Int8)
     )
     liquidity_improving = (
-        (current_ratio > current_ratio.shift(4).over("company_ticker"))
+        (current_ratio > current_ratio.shift(4).over("cik"))
         .fill_null(False)
         .cast(pl.Int8)
     )
     no_new_shares = (
-        (shares <= shares.shift(4).over("company_ticker")).fill_null(False).cast(pl.Int8)
+        (shares <= shares.shift(4).over("cik")).fill_null(False).cast(pl.Int8)
     )
     gross_margin_improving = (
-        (gross_margin_ttm > gross_margin_ttm.shift(4).over("company_ticker"))
+        (gross_margin_ttm > gross_margin_ttm.shift(4).over("cik"))
         .fill_null(False)
         .cast(pl.Int8)
     )
     asset_turnover_improving = (
-        (asset_turnover_ttm > asset_turnover_ttm.shift(4).over("company_ticker"))
+        (asset_turnover_ttm > asset_turnover_ttm.shift(4).over("cik"))
         .fill_null(False)
         .cast(pl.Int8)
     )

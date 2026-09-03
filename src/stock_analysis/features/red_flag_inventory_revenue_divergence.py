@@ -24,10 +24,10 @@ def add_inventory_revenue_divergence(basics: pl.DataFrame) -> pl.DataFrame:
     Requires: `inventory`, `revenue`, `is_physical_goods` (from `add_company_sector`).
     """
     inventory_growth = pl.col("inventory") / pl.col("inventory").shift(4).over(
-        "company_ticker"
+        "cik"
     ) - 1
     revenue_ttm = ttm_expr("revenue")
-    revenue_growth_ttm = revenue_ttm / revenue_ttm.shift(4).over("company_ticker") - 1
+    revenue_growth_ttm = revenue_ttm / revenue_ttm.shift(4).over("cik") - 1
     inventory_revenue_divergence = inventory_growth - revenue_growth_ttm
     in_scope = pl.col("is_physical_goods")
     return basics.with_columns(

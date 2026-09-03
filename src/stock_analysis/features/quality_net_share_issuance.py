@@ -16,7 +16,7 @@ def add_net_share_issuance(basics: pl.DataFrame) -> pl.DataFrame:
     """
     shares_growth = (
         pl.col("common_shares_outstanding")
-        / pl.col("common_shares_outstanding").shift(4).over("company_ticker")
+        / pl.col("common_shares_outstanding").shift(4).over("cik")
         - 1
     )
     return basics.with_columns((-shares_growth).alias("net_share_issuance"))

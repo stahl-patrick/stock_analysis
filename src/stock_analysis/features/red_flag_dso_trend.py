@@ -21,8 +21,8 @@ def add_dso_trend(basics: pl.DataFrame) -> pl.DataFrame:
     """
     revenue_ttm = ttm_expr("revenue")
     dso = pl.col("accounts_receivable") / revenue_ttm * 365
-    dso_trend = dso - dso.shift(4).over("company_ticker")
-    revenue_growth_ttm = revenue_ttm / revenue_ttm.shift(4).over("company_ticker") - 1
+    dso_trend = dso - dso.shift(4).over("cik")
+    revenue_growth_ttm = revenue_ttm / revenue_ttm.shift(4).over("cik") - 1
     dso_trend_flag = ((dso_trend > 0) & (revenue_growth_ttm <= 0.05)).fill_null(False)
     return basics.with_columns(
         dso.alias("dso"),

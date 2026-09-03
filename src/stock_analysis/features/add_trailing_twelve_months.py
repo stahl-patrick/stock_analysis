@@ -3,12 +3,12 @@ from __future__ import annotations
 import polars as pl
 
 
-def ttm_expr(metric: str, group: str = "company_ticker") -> pl.Expr:
+def ttm_expr(metric: str, group: str = "cik") -> pl.Expr:
     """Rolling 4-quarter sum of a discrete flow metric, per company."""
     return pl.col(metric).rolling_sum(window_size=4).over(group)
 
 
-def avg4_expr(metric: str, group: str = "company_ticker") -> pl.Expr:
+def avg4_expr(metric: str, group: str = "cik") -> pl.Expr:
     """Rolling 4-quarter average of a point-in-time (instant) metric, per company.
 
     Used as the denominator of TTM-based ratios (e.g. ROA, Gross Profitability)
