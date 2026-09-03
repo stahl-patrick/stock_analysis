@@ -39,7 +39,9 @@ storage/caching, coding conventions) lives in
 
 - **KISS is a primary rule.** Prefer a few explicit, importable functions over hidden
   orchestration. Notebooks are the orchestration surface.
-- Use the **`stock-analysis` conda environment** exclusively. No venv/virtualenv.
+- Use the **`stock-analysis` conda environment** exclusively. No venv/virtualenv. Each shell
+  starts fresh, so `conda activate` does not persist between commands — prefix each command with
+  `conda run -n stock-analysis …` instead (e.g. `conda run -n stock-analysis python -m pytest`).
 - Consult the edgartools source (`/home/jpps/code/github_repos/edgartools`) before assuming API
   behavior.
 - `from __future__ import annotations` + full type hints in project modules. Outputs go under

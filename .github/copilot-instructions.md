@@ -29,10 +29,15 @@ For the first iteration:
 
 Use the **`stock-analysis` conda environment** exclusively. Do not suggest or create venv, virtualenv, or any other Python environment.
 
+Prefer `conda run -n stock-analysis …` so each command is self-contained — a fresh shell does not
+retain a previous `conda activate`:
+
 ```bash
-conda activate stock-analysis
-python data_getters/exchange_rates.py
+conda run -n stock-analysis python data_getters/exchange_rates.py
+conda run -n stock-analysis python -m pytest
 ```
+
+For an interactive terminal you can still `conda activate stock-analysis` once and reuse it.
 
 Key installed packages: `edgartools==5.36.0`, `pandas`, `pyarrow`, `pydantic`, `requests`, `httpx`, `rich`.
 
