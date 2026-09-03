@@ -15,13 +15,13 @@ def add_inventory_revenue_divergence(basics: pl.DataFrame) -> pl.DataFrame:
         revenue_growth_ttm = TTM_revenue[t] / TTM_revenue[t-4] - 1
         inventory_revenue_divergence = inventory_growth - revenue_growth_ttm
 
-    The flag marks divergence > 0.10 (10 percentage points YoY, tunable). Note this
-    metric is naturally null (and so never flags) for companies that don't report an
-    `inventory` balance at all (e.g. software/service companies), which serves as a
-    rough physical-goods-industry proxy without needing an explicit SIC/industry
-    join — a true industry-based gate is a documented TODO, not implemented here.
+    The flag marks divergence > 0.10 (10 percentage points YoY, tunable). The metric
+    is gated to physical-goods companies (`is_physical_goods`, SIC 2000-3999 or
+    5000-5999 — manufacturing/wholesale/retail), where inventory carries real demand
+    signal; for everyone else both columns are null. This replaces the previous
+    proxy of relying on a null `inventory` balance to self-exclude service companies.
 
-    Requires: `inventory`, `revenue`.
+    Requires: `inventory`, `revenue`, `is_physical_goods` (from `add_company_sector`).
     """
     inventory_growth = pl.col("inventory") / pl.col("inventory").shift(4).over(
         "company_ticker"
@@ -29,9 +29,14 @@ def add_inventory_revenue_divergence(basics: pl.DataFrame) -> pl.DataFrame:
     revenue_ttm = ttm_expr("revenue")
     revenue_growth_ttm = revenue_ttm / revenue_ttm.shift(4).over("company_ticker") - 1
     inventory_revenue_divergence = inventory_growth - revenue_growth_ttm
+    in_scope = pl.col("is_physical_goods")
     return basics.with_columns(
-        inventory_revenue_divergence.alias("inventory_revenue_divergence"),
-        (inventory_revenue_divergence > 0.10)
-        .fill_null(False)
+        pl.when(in_scope)
+        .then(inventory_revenue_divergence)
+        .otherwise(None)
+        .alias("inventory_revenue_divergence"),
+        pl.when(in_scope)
+        .then((inventory_revenue_divergence > 0.10).fill_null(False))
+        .otherwise(None)
         .alias("inventory_revenue_divergence_flag"),
     )

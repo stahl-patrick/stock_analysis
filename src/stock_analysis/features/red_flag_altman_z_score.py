@@ -19,14 +19,16 @@ def add_altman_z_score(basics: pl.DataFrame) -> pl.DataFrame:
 
     Standard Z'' interpretation zones: below 1.1 = distress zone, 1.1-2.6 = grey
     zone, above 2.6 = safe zone. `altman_z_score_flag` marks the distress zone
-    (score < 1.1). Note this project does not yet exclude financial-sector
-    companies or distinguish manufacturers (which would use the classic
-    market-cap-based Z) — both require an industry/SIC classification join this
-    project doesn't have wired into `basics` yet; documented as a TODO, not
-    handled here.
+    (score < 1.1). Financial-sector companies (`is_financial`, SIC 6000-6999) are
+    excluded — their balance-sheet structure breaks the working-capital and
+    leverage assumptions the model is built on — so both the score and the flag
+    are null for them. Manufacturers still use this Z'' book-value variant rather
+    than the classic market-cap-based Z (this project has no stock-price source
+    yet), which remains a documented TODO.
 
     Requires: `total_current_assets`, `total_current_liabilities`, `total_assets`,
-    `retained_earnings`, `operating_income`, `stockholders_equity`, `total_liabilities`.
+    `retained_earnings`, `operating_income`, `stockholders_equity`,
+    `total_liabilities`, `is_financial` (from `add_company_sector`).
     """
     working_capital = pl.col("total_current_assets") - pl.col("total_current_liabilities")
     total_assets = pl.col("total_assets")
@@ -37,7 +39,13 @@ def add_altman_z_score(basics: pl.DataFrame) -> pl.DataFrame:
         + 6.72 * (ebit_ttm / total_assets)
         + 1.05 * (pl.col("stockholders_equity") / pl.col("total_liabilities"))
     )
+    # Exclude financials: their score is not comparable, so leave it undefined.
+    in_scope = ~pl.col("is_financial")
+    score = pl.when(in_scope).then(altman_z_double_prime_score).otherwise(None)
     return basics.with_columns(
-        altman_z_double_prime_score.alias("altman_z_double_prime_score"),
-        (altman_z_double_prime_score < 1.1).fill_null(False).alias("altman_z_score_flag"),
+        score.alias("altman_z_double_prime_score"),
+        pl.when(in_scope)
+        .then((altman_z_double_prime_score < 1.1).fill_null(False))
+        .otherwise(None)
+        .alias("altman_z_score_flag"),
     )

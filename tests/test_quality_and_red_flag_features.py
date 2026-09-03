@@ -77,6 +77,15 @@ def basics() -> pl.DataFrame:
                 "fiscal_year": str(2022 + i // 4),
                 "fiscal_quarter": fiscal_quarter,
                 "form": "10-K" if fiscal_quarter == 4 else "10-Q",
+                # Enriched company-dimension columns (see add_company_sector).
+                # TESTCO is a healthy manufacturer: non-financial, physical goods,
+                # so the sector gates leave Altman Z and inventory divergence active.
+                "sic": 3711,
+                "sic_description": "Motor Vehicles & Passenger Car Bodies",
+                "sector": "manufacturing",
+                "is_financial": False,
+                "is_utility": False,
+                "is_physical_goods": True,
                 "revenue": REVENUE[i],
                 "cost_of_revenue": COST_OF_REVENUE[i],
                 "net_income": NET_INCOME[i],
