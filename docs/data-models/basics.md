@@ -47,7 +47,7 @@ Unadjusted balance-sheet values at `period_end`.
 ## Company sector classification
 
 Attached by [add_company_sector()](../../src/stock_analysis/basics/add_company_sector.py),
-a left-join of the company dimension (`data/companies.parquet`, see
+a left-join of the company dimension (`data/modelled/companies/companies.parquet`, see
 [architecture.md](../architecture.md)) on `cik`. Both pipelines run it as the last
 basics-assembly step. Purely additive — a `cik` with no match (or a null/invalid SIC)
 keeps its row with `sector = "unknown"` and all flags `False`.

@@ -49,8 +49,9 @@ def add_company_sector(basics: pl.DataFrame, companies: pl.DataFrame) -> pl.Data
 
     Purely additive and never drops rows: a `cik` with no company-dimension match
     (or a null/invalid SIC) gets `sector = "unknown"` and all flags `False`. Takes
-    the `companies` frame as an argument (the caller loads `data/companies.parquet`)
-    so this function does no IO and stays trivially testable.
+    the `companies` frame as an argument (the caller loads
+    `data/modelled/companies/companies.parquet`) so this function does no IO and stays
+    trivially testable.
 
     Requires: `cik` on `basics`; `cik`, `sic`, `sic_description` on `companies`.
     """
