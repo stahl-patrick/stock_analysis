@@ -1,8 +1,9 @@
 # `watchlist`
 
-The monitoring set: companies screened out of the full bulk feature panel
-(`bulk_features.parquet`) for "live" follow-up. One row per selected company, each with a
-**reason** and the **event date** that put it there. Produced by
+The monitoring set: companies screened out of the bulk feature panel for "live" follow-up.
+One row per selected company, each with a **reason** and the **event date** that put it there.
+Built from the `quality_features` (Track A) + `red_flags` (Track B) bulk fact tables joined to
+the [companies dimension](companies.md). Produced by
 [build_watchlist()](../../src/stock_analysis/watchlist/build_watchlist.py) →
 [notebooks/build_watchlist.ipynb](../../notebooks/build_watchlist.ipynb) →
 `data/modelled/watchlist/watchlist.parquet`.
@@ -40,6 +41,7 @@ the score; Track B red flags are surfaced alongside, never blended in.
 | `event_date` | Filing date of that quarter — the "date of the event" that triggered/refreshed the entry. |
 | `flagged_at` | Date this watchlist was produced (stamped by the notebook, not the pure function). |
 
-The dashboard uses two feeds: the full `bulk_features.parquet` (all ~2,600 traded companies,
-every indicator — the view/filter base) plus this `watchlist` (the selected names with reasons
-and red flags on top). Join back to `bulk_features` on `cik` + `period_end` for full detail.
+The dashboard uses the star schema: the `quality_features` + `red_flags` bulk fact tables (all
+~2,600 traded companies, every indicator — the view/filter base) joined to the
+[companies dimension](companies.md), plus this `watchlist` (the selected names with reasons and
+red flags on top). Join back on `cik` + `period_end` for full detail.

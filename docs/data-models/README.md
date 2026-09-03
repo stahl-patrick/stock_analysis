@@ -3,13 +3,19 @@
 The current, implemented data model. Both pipelines (bulk and per-submission) converge
 on these two schemas.
 
-| Doc | Model | One line |
-|---|---|---|
-| [basics.md](basics.md) | `basics` | Raw/normalized SEC facts + submission and period metadata. No derived metrics. |
-| [features.md](features.md) | `features` | `basics` plus every derived/rolling metric: TTM, trend, rule of 40, Track A quality, Track B red flags. |
-| [building-blocks.md](building-blocks.md) | — | The quarter-normalization and time-intelligence helpers `basics` is built from, plus how the regression suite validates them. |
-| [watchlist.md](watchlist.md) | `watchlist` | Companies screened out of the bulk panel for monitoring, with a (placeholder) score, reason, and event date. |
-| [ownership.md](ownership.md) | `insider_transactions`, `beneficial_owners` | Who owns/trades the watchlist names: Form 4 insider transactions and 13D/13G >5% holders (two native-grain tables). |
+The models form a **star schema**: the `companies` dimension holds descriptive attributes
+(name, ticker, sector, SIC), and the fact tables key on `cik` (+ `period_end` for the
+quarterly facts). Descriptions are **not** duplicated onto fact rows — join back to the
+dimension on `cik`.
+
+| Doc | Model | Grain | One line |
+|---|---|---|---|
+| [companies.md](companies.md) | `companies` | `cik` (dimension) | Descriptive attributes: name, tickers, sector, SIC, exchange. Single source of truth. |
+| [basics.md](basics.md) | `basics` | `cik` × `period_end` | Raw/normalized SEC facts + period metadata + sector gate flags. No descriptions, no derived metrics. |
+| [features.md](features.md) | `quality_features`, `red_flags` | `cik` × `period_end` | Derived metrics split by two-track: Track A quality KPIs vs Track B red flags. |
+| [building-blocks.md](building-blocks.md) | — | — | The quarter-normalization / time-intelligence / sector helpers, plus how the regression suite validates them. |
+| [watchlist.md](watchlist.md) | `watchlist` | `cik` | Companies screened for monitoring, with a (placeholder) score, reason, and event date. |
+| [ownership.md](ownership.md) | `insider_transactions`, `beneficial_owners` | transaction / holding | Who owns/trades the watchlist names: Form 4 insiders and 13D/13G >5% holders. |
 
 **Keep these in sync with the code.** Any change to a column, its source concept, or its
 calculation rule belongs here in the same change. Things that are *not yet built* live in

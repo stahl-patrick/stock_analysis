@@ -8,7 +8,8 @@ importable and testable.
 |---|---|
 | [normalize_discrete_quarters()](../../src/stock_analysis/basics/normalize_discrete_quarters.py) | Derive a discrete Q4 from a 10-K's full-year total (`FY − (Q1+Q2+Q3)`), and classify each fiscal year's cumulative-prone metrics (e.g. cash flow) as YTD vs. already-discrete before deriving. |
 | [add_time_intelligence()](../../src/stock_analysis/basics/add_time_intelligence.py) | Add `calendar_quarter`, `fiscal_period`, `calendar_period` from `period_end`/`fiscal_year`/`fiscal_quarter`. |
-| [add_company_sector()](../../src/stock_analysis/basics/add_company_sector.py) | Left-join the company dimension (`data/modelled/companies/companies.parquet`) on `cik` to add `sic`/`sic_description`, a coarse `sector` bucket, and the `is_financial`/`is_utility`/`is_physical_goods` gate flags. Additive; unmatched CIKs → `sector = "unknown"`, flags `False`. Used by **both** pipelines (not just per-submission). See [basics.md](basics.md#company-sector-classification). |
+| [add_sector_classification()](../../src/stock_analysis/basics/add_company_sector.py) | Derive `sector` + the `is_financial`/`is_utility`/`is_physical_goods` gate flags from `sic`. Applied to the **[companies dimension](companies.md)** (the source of truth) in `full_company_info.ipynb`. SIC-division → sector mapping lives here. |
+| [add_company_sector()](../../src/stock_analysis/basics/add_company_sector.py) | Left-join the companies dimension on `cik` to attach **only the gate flags** to `basics` (for feature gating) — descriptions stay on the dimension. Additive; unmatched CIKs → flags `False`. Used by **both** pipelines. See [basics.md](basics.md#sector-gate-flags). |
 
 ## Quarterization rules
 

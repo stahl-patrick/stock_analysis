@@ -32,10 +32,11 @@ flowchart TD
     B4 --> Conv{{"same `basics` schema"}}
     P6 --> Conv
 
-    Conv --> Feat["src/stock_analysis/features/<br/>add_trailing_twelve_months()<br/>add_revenue_trend_rolling_12_months()<br/>add_rule_of_40()"]
+    Conv --> Feat["add_all_features() then split_feature_tables()"]
 
-    Feat --> FBulk["data/modelled/features/bulk_features.parquet<br/>(refresh_bulk_company_facts.ipynb)"]
-    Feat --> FSub["feature_modelling.ipynb -> data/modelled/features/features.parquet"]
+    Feat --> QF["data/modelled/quality_features/ (Track A)"]
+    Feat --> RF["data/modelled/red_flags/ (Track B)"]
+    Dim["data/modelled/companies/ (dimension)"] -.->|join on cik| Conv
 ```
 
 ## Flows
@@ -51,8 +52,8 @@ flowchart TD
 **Current state vs. plan:** `refresh_bulk_company_facts.ipynb` now drives all three steps
 end to end: refresh the snapshot, call `extract_bulk_company_basics()` (writing
 `data/modelled/basics/bulk_company_basics.parquet`), then apply the same
-`src/stock_analysis/features/` functions used by the per-submission pipeline and write
-`data/modelled/features/bulk_features.parquet`. This mirrors the per-submission pipeline's
+`src/stock_analysis/features/` functions used by the per-submission pipeline and write the
+split `data/modelled/{quality_features,red_flags}/bulk_features.parquet`. This mirrors the per-submission pipeline's
 split across notebooks, just combined into one notebook since the bulk basics/feature steps
 have no per-filing decisions to make.
 
@@ -82,11 +83,10 @@ Two caveats:
 |---|---|
 | `~/data/edgar/` | EdgarTools local storage root (outside the repo): `companyfacts/CIK*.json` (bulk facts), `submissions/CIK*.json` (per-company filing indexes), `reference/company_tickers.json`, plus cached filing/XBRL documents. |
 | `data/parsed_submissions/{TICKER}/` | One parquet per submission from the per-submission pipeline (`{TICKER}_{accession}.parquet`), as written by `save_company_facts_parquet()`. Input to `basics_modelling.ipynb`. |
-| `data/modelled/basics/basics.parquet` | Combined, normalized `basics` frame (per-submission pipeline). Written by `basics_modelling.ipynb`. |
-| `data/modelled/basics/bulk_company_basics.parquet` | Bulk `basics` output. Written by `extract_bulk_company_basics()`. |
-| `data/modelled/features/features.parquet` | `basics` + derived features (per-submission pipeline). Written by `feature_modelling.ipynb`. |
-| `data/modelled/features/bulk_features.parquet` | `basics` + derived features (bulk pipeline). Written by `refresh_bulk_company_facts.ipynb`. |
-| `data/modelled/companies/companies.parquet` | Company dimension table (CIK, name, SIC, tickers, exchanges, entity type, EIN) built by `full_company_info.ipynb` from the SEC bulk submissions archive. Joined into `basics` on `cik` by [add_company_sector()](../src/stock_analysis/basics/add_company_sector.py) to attach `sic`/`sector`/gate-flag columns. |
+| `data/modelled/companies/companies.parquet` | **Dimension.** Company descriptives (CIK, name, tickers, exchanges, SIC, sector, gate flags, entity type, EIN). Built by `full_company_info.ipynb` + `add_sector_classification()`. Single source of truth; every fact table joins here on `cik`. See [data-models/companies.md](data-models/companies.md). |
+| `data/modelled/basics/{basics,bulk_company_basics}.parquet` | **Slim `basics` fact** (`cik` × `period_end`): raw facts + period metadata + sector gate flags. No descriptions. Written by `basics_modelling.ipynb` / bulk. |
+| `data/modelled/quality_features/{features,bulk_features}.parquet` | **Track A** quality KPIs (`cik` × `period_end`). Written by `feature_modelling.ipynb` / bulk via `split_feature_tables()`. |
+| `data/modelled/red_flags/{features,bulk_features}.parquet` | **Track B** red-flag metrics + flags (`cik` × `period_end`). Same writers. |
 | `data/modelled/watchlist/watchlist.parquet` | Monitoring watchlist screened from `bulk_features` by a placeholder composite score. Written by `build_watchlist.ipynb`. See [data-models/watchlist.md](data-models/watchlist.md). |
 | `data/modelled/insider_transactions/insider_transactions.parquet` | Form 4 insider transactions for watchlist companies. Written by `refresh_ownership.ipynb`. See [data-models/ownership.md](data-models/ownership.md). |
 | `data/modelled/beneficial_owners/beneficial_owners.parquet` | Schedule 13D/13G >5% holders for watchlist companies. Written by `refresh_ownership.ipynb`. See [data-models/ownership.md](data-models/ownership.md). |

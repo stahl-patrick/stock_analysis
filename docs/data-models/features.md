@@ -1,11 +1,21 @@
-# `features`
+# `quality_features` + `red_flags`
 
-`basics` plus derived/rolling metrics. Produced by chaining the functions in
-`src/stock_analysis/features/`.
+Derived/rolling metrics, computed from `basics` and served as **two track-aligned fact
+tables** keyed on `(cik, period_end)`:
+
+- **`quality_features`** (Track A) — TTM/trend/rule_of_40 + the quality KPIs. Also carries
+  `filing_date` (the event timestamp the watchlist uses).
+- **`red_flags`** (Track B) — the integrity/distress metrics and their `*_flag` columns.
+
+They are **computed together** but **persisted separately**: `add_all_features` builds the
+wide panel, then [split_feature_tables()](../../src/stock_analysis/features/__init__.py)
+splits it. This makes the two-track doctrine ("never blend quality and integrity") explicit
+at the schema level. Join the two on `(cik, period_end)`, to `basics` on `(cik, period_end)`
+for raw facts, and to the [companies dimension](companies.md) on `cik` for names/sector.
 
 [add_all_features(basics)](../../src/stock_analysis/features/__init__.py) is the single
-entry point both `feature_modelling.ipynb` and `refresh_bulk_company_facts.ipynb` call:
-`basics` in, TTM/trend/rule_of_40 + every Track A/B feature below out, in one call.
+compute entry point both `feature_modelling.ipynb` and `refresh_bulk_company_facts.ipynb`
+call: `basics` in, TTM/trend/rule_of_40 + every Track A/B feature below out, in one call.
 
 **Design rules:**
 
@@ -23,7 +33,7 @@ entry point both `feature_modelling.ipynb` and `refresh_bulk_company_facts.ipynb
   `is_financial` / `is_physical_goods` columns from
   [add_company_sector()](../../src/stock_analysis/basics/add_company_sector.py). Both
   pipelines run that enrichment as the last basics-assembly step, so `basics` carries the
-  columns before `add_all_features` is called (see [basics.md](basics.md#company-sector-classification)).
+  columns before `add_all_features` is called (see [basics.md](basics.md#sector-gate-flags)).
 
 ## Core derived metrics
 
@@ -62,12 +72,18 @@ Insider Cluster Buys (Track A #7) is intentionally **not implemented** — see
 NT Filing Flag and Auditor Change Flag (Track B #8-9) are intentionally **not implemented** —
 see [../roadmap/future-features.md](../roadmap/future-features.md).
 
-## Bulk `basics` / features output
+## Per-submission vs bulk outputs
 
-`data/modelled/basics/bulk_company_basics.parquet` has the same schema and column meanings as
-per-submission `basics` (one row per company/quarter instead of one row per submission). Feed
-it to the same `src/stock_analysis/features/` functions to get the same feature columns; the
-bulk pipeline writes them to `data/modelled/features/bulk_features.parquet`.
+Both pipelines write the same split schema, one file per pipeline:
+
+| Table | Per-submission | Bulk |
+|---|---|---|
+| `quality_features` | `data/modelled/quality_features/features.parquet` | `.../quality_features/bulk_features.parquet` |
+| `red_flags` | `data/modelled/red_flags/features.parquet` | `.../red_flags/bulk_features.parquet` |
+
+The bulk `basics` (`data/modelled/basics/bulk_company_basics.parquet`) has the same slim schema
+as per-submission `basics` (one row per company/quarter instead of per submission), and feeds
+the same `add_all_features` → `split_feature_tables`.
 
 ## Tests
 

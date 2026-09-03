@@ -1,18 +1,18 @@
 # `basics`
 
 One row per SEC submission (10-K/10-Q) in the per-submission pipeline, or one row per
-company/quarter in the bulk pipeline. Same columns either way. Raw/normalized facts +
-submission metadata + period/time-intelligence columns only — **no rolling or derived
-metrics** (those live in [features.md](features.md)).
+company/quarter in the bulk pipeline. Same columns either way. A **slim fact table**, keyed on
+`cik` × `period_end`: raw/normalized facts + period/time-intelligence columns + sector gate
+flags only. **No company descriptions** (name/ticker/sector/SIC live on the
+[companies dimension](companies.md)) and **no derived metrics** (those live in
+[features.md](features.md)).
 
 ## Submission & fiscal metadata
 
 | Attribute | Description |
 |---|---|
 | `submission_number` | Accession number; unique key for the filing. |
-| `cik` | Zero-padded 10-digit SEC CIK. |
-| `company_name` | Company name as filed. |
-| `company_ticker` | Ticker used to look up the company (may be `None` for CIK-only lookups). |
+| `cik` | Zero-padded 10-digit SEC CIK. Join key to the [companies dimension](companies.md). |
 | `form` | `10-K`, `10-K/A`, `10-Q`, or `10-Q/A`. |
 | `is_amendment` | True if `form` ends in `/A`. |
 | `filing_date` | Date the submission was filed with the SEC. |
@@ -44,33 +44,22 @@ Unadjusted balance-sheet values at `period_end`.
 | `total_assets`, `total_liabilities`, `stockholders_equity` | Core balance-sheet metrics. |
 | `total_current_assets`, `total_current_liabilities`, `accounts_receivable`, `inventory`, `goodwill`, `long_term_debt`, `retained_earnings`, `property_plant_equipment`, `common_shares_outstanding` | Added for Track A/B features. Same best-effort `None` caveat as the extra flow metrics. |
 
-## Company sector classification
+## Sector gate flags
 
-Attached by [add_company_sector()](../../src/stock_analysis/basics/add_company_sector.py),
-a left-join of the company dimension (`data/modelled/companies/companies.parquet`, see
-[architecture.md](../architecture.md)) on `cik`. Both pipelines run it as the last
-basics-assembly step. Purely additive — a `cik` with no match (or a null/invalid SIC)
-keeps its row with `sector = "unknown"` and all flags `False`.
+The three boolean gate flags the sector-sensitive red-flag features need are attached to
+`basics` by [add_company_sector()](../../src/stock_analysis/basics/add_company_sector.py) —
+a left-join of the [companies dimension](companies.md) on `cik`, as the last basics-assembly
+step. Only the **flags** are attached here; the descriptive `sector`/`sic` themselves live on
+the dimension. A `cik` with no match (or null/invalid SIC) keeps its row with all flags `False`.
 
 | Attribute | Notes |
 |---|---|
-| `sic` | SEC Standard Industrial Classification code (int, nullable). |
-| `sic_description` | SIC label as filed. |
-| `sector` | Coarse SIC-division bucket (see mapping below). Deliberately coarser than GICS — it exists to drive the gates, not for GICS parity. |
-| `is_financial` | SIC 6000–6999. Financials are **excluded** from the Altman Z-score (their balance-sheet structure breaks its assumptions); available for broader accrual/distress gating. |
+| `is_financial` | SIC 6000–6999. Financials are **excluded** from the Altman Z-score (their balance-sheet structure breaks its assumptions). |
 | `is_utility` | SIC 4900–4999. Marker for treating regulated leverage/capex separately. |
 | `is_physical_goods` | SIC 2000–3999 or 5000–5999 (manufacturing/wholesale/retail). Gates the inventory-vs-revenue divergence feature. |
 
-SIC-division → `sector`:
-
-| SIC range | sector | SIC range | sector |
-|---|---|---|---|
-| 0100–0999 | agriculture | 5000–5199 | wholesale |
-| 1000–1499 | mining | 5200–5999 | retail |
-| 1500–1799 | construction | 6000–6799 | finance |
-| 2000–3999 | manufacturing | 7000–8999 | services |
-| 4000–4999 | transportation_utilities | 9100–9999 | public_admin |
-| (null / unmatched / other) | unknown | | |
+The `sector` label + the SIC-division → sector mapping live on the
+[companies dimension](companies.md).
 
 ## Extraction strategy
 

@@ -90,9 +90,10 @@ don't have:
 - **Market cap / stock price data source** (blocked on TODO-1). Once one exists: add real FCF Yield
   (`fcf_ttm / market_cap`) to `quality_fcf.py`, and consider the classic market-cap-based Altman
   Z-score (manufacturers) alongside the current book-value-only Z''.
-- ~~**Industry/SIC-based gating.**~~ **Done.** `add_company_sector` joins `basics` against
-  `data/modelled/companies/companies.parquet`'s SIC code and adds `sector` + `is_financial`/`is_utility`/
-  `is_physical_goods` flags. `red_flag_altman_z_score.py` now excludes financials;
+- ~~**Industry/SIC-based gating.**~~ **Done.** Sector + gate flags are derived on the
+  [companies dimension](../data-models/companies.md) (`add_sector_classification`), and
+  `add_company_sector` attaches the `is_financial`/`is_utility`/`is_physical_goods` flags to
+  `basics` for gating. `red_flag_altman_z_score.py` now excludes financials;
   `red_flag_inventory_revenue_divergence.py` now gates on `is_physical_goods` instead of the
   null-inventory proxy. Remaining sector work (broader accrual/distress exclusion,
   manufacturer-specific classic Z, sector+quarter cross-sectional normalization) is tracked
