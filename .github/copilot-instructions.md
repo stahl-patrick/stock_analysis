@@ -1,5 +1,14 @@
 # Copilot Instructions
 
+## Documentation
+
+Project documentation lives in [`docs/`](../docs/). Read the relevant doc before changing the
+area it covers; `docs/data-models/` is the authoritative record of what is implemented. **When
+you change the implementation, update the docs in the same change** — schema/calculation changes
+go in `docs/data-models/`, pipeline/notebook/output changes in `docs/architecture.md`, and shipped
+roadmap items move out of `docs/roadmap/`. Keep current implementation and future/TODO items in
+separate files.
+
 ## Project Purpose
 
 Build a locally runnable SEC filing analysis project using `edgartools`. The unit of work is a single SEC submission, represented by an EdgarTools `Filing`. The first data product is normalized **CompanyFacts** extracted from 10-K and 10-Q filings for downstream analysis in tools such as Power BI.
@@ -10,7 +19,8 @@ KISS is a primary project rule. Prefer a few explicit, importable functions over
 
 For the first iteration:
 - No `pipeline.py` abstraction.
-- No project-specific cache/prewarm helper; rely on EdgarTools local storage behavior.
+- No broad project-specific cache/prewarm layer; rely on EdgarTools local storage behavior.
+- Keep the explicit per-CIK submission-index refresh as a small boundary function because EdgarTools does not persist per-company refreshes itself.
 - Public function files should match the function they contain.
 - Notebooks are the orchestration surface.
 - Small private helpers may live in the file that contains the public function they support.
@@ -24,7 +34,7 @@ conda activate stock-analysis
 python data_getters/exchange_rates.py
 ```
 
-Key installed packages: `edgartools==5.30.0`, `pandas`, `pyarrow`, `pydantic`, `requests`, `httpx`, `rich`.
+Key installed packages: `edgartools==5.36.0`, `pandas`, `pyarrow`, `pydantic`, `requests`, `httpx`, `rich`.
 
 The full `edgartools` source is at `/mnt/c/code/playground/edgartools` and `/home/jpps/code/github_repos/edgartools` in this workspace context. Consult it before assuming API behavior.
 
@@ -44,7 +54,7 @@ project_root = Path.cwd()
 identity = "Your Name your.email@example.com"
 local_storage_path = Path("~/data/edgar").expanduser()
 forms = ["10-K", "10-Q"]
-output_root = project_root / "data" / "financials" / "quarter_locked"
+output_root = project_root / "data" / "parsed_submissions"
 
 configure_edgar_storage(identity=identity, local_storage_path=local_storage_path)
 
@@ -62,6 +72,7 @@ paths = [save_company_facts_parquet(facts) for facts in company_facts]
 
 ```text
 configure_edgar_storage(...)    # set SEC identity and edgartools local storage
+refresh_submission_index(...)  # replace one local CIK submission index with the current SEC snapshot
 get_submissions(...)            # select filings/submissions for latest or historical runs
 extract_company_facts(...)      # one submission/Filing in -> one CompanyFacts out
 save_company_facts_parquet(...) # one CompanyFacts in -> parquet path out
@@ -123,6 +134,30 @@ configure_edgar_storage(identity=identity, local_storage_path=local_storage_path
 
 With local storage enabled, EdgarTools handles normal local reuse for calls such as `filing.xbrl()` and `filing.obj()`. Do not add a project-specific cache helper until measured historical workloads prove it is needed.
 
+### Submission Index Cache
+
+`<local_storage_path>/submissions/` is the local filing catalog used by `Company.get_filings()`:
+
+- `CIK##########.json` contains company identity and the current/recent submission index.
+- `CIK##########-submissions-###.json` files contain older paginated submission metadata.
+- Submission metadata identifies filings; filing documents and XBRL data are separate resources fetched on demand and reused locally.
+- SEC submissions are append-oriented. Amendments are new submissions with new accession numbers; existing submission identities should not be rewritten by project logic.
+
+EdgarTools cache behavior verified against `edgartools==5.45.1`:
+
+- `Company.get_filings()` reads a valid local CIK JSON without refreshing it for age or newer filings.
+- `trigger_full_load=True` loads older pagination pages; it does not refresh the recent CIK JSON.
+- `download_entity_submissions_from_sec(cik)` fetches the current per-company JSON but does not save it locally.
+- `edgar.storage.download_submissions()` replaces the full SEC bulk submissions dataset for all companies.
+- EdgarTools has no public per-company refresh-and-persist function.
+
+Use `refresh_submission_index(cik, local_storage_path)` only when current submissions must be discovered. It fetches the current SEC per-company snapshot and atomically replaces that CIK's top-level JSON. It does not delete older pagination files or download filing/XBRL content. After refresh, create new `Company` objects before calling `get_submissions()` so they read the updated file.
+
+Keep the two notebook workflows explicit:
+
+- Scheduled/latest: refresh the named CIK indexes, then select and parse the latest submissions.
+- Historical/feature iteration: reuse local indexes and filing resources; use `trigger_full_load=True` only when older pagination history is needed.
+
 ## edgartools API Reference
 
 Always call `edgar.set_identity("name@email.com")` first because SEC policy requires a user agent identity.
@@ -132,15 +167,36 @@ from edgar import Company, get_current_filings
 
 company = Company("MSFT")
 filings = company.get_filings(form=["10-K", "10-Q"], filing_date="2020-01-01:2024-12-31")
-filing = filings.latest()
+filing = filings.latest()          # most recent; returns Filing, not Filings
 
-report = filing.obj()
-financials = report.financials
+report = filing.obj()              # TenK | TenQ typed object
+financials = report.financials     # preferred XBRL-typed path
+
+# Statements as dataframes
+financials.income_statement().to_dataframe()
+financials.balance_sheet().to_dataframe()
+financials.cashflow_statement().to_dataframe()
+
+# Trailing twelve months
+company.get_ttm_revenue()                       # TTMMetric
+company.income_statement(period="ttm")          # period: 'annual' | 'quarterly' | 'ttm'
 
 current = get_current_filings(form="10-K", page_size=40)
 ```
 
 `get_filings()` date/year parameters are calendar filing dates, not fiscal periods.
+
+**Key edgartools source locations** (`/home/jpps/code/github_repos/edgartools`):
+
+| Area | Location |
+|------|----------|
+| Company / Entity | `edgar/entity/core.py` |
+| Financials facade | `edgar/financials.py` |
+| XBRL statements | `edgar/xbrl/statements.py` |
+| XBRL standardization | `edgar/xbrl/standardization/` |
+| TTM calculations | `edgar/ttm/` (see `USAGE.md`) |
+| Typed reports (TenK/TenQ) | `edgar/company_reports/` |
+| Local storage / caching | `edgar/storage/_local.py` |
 
 ## Conventions
 
@@ -157,6 +213,4 @@ The new active code path should live under `src/stock_analysis/`.
 
 Files with `# Databricks notebook source` headers are exploratory scratch and should not be treated as patterns to follow.
 
-`data_getters/filing_datapoints_example.ipynb` is the source for the first quarter-locked extraction logic, but new code should use `CompanyFacts` terminology rather than `datapoints`.
-
-`data_getters/exchange_rates.py` remains a separate local data utility.
+`data_getters/exchange_rates.py` remains a separate local data utility. It fetches EUR-based rates from the Frankfurter API (ECB) and writes to `data/exchange_rates/frankfurter_ecb/{sample,historical}/{currency}.json`.

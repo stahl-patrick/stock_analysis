@@ -1,0 +1,18 @@
+# Documentation
+
+Project documentation for the SEC filing analysis pipeline.
+
+## Map
+
+| Area | What's here |
+|---|---|
+| [architecture.md](architecture.md) | Pipeline overview, data-flow diagram, notebooks, data folders. |
+| [data-models/](data-models/) | **Current implementation.** The `basics` and `features` schemas, every column, and its calculation rule. |
+| [strategies/](strategies/) | Stock strategies, metric/KPI specifications, methodology rules, standing principles — the analytical background the pipeline serves. |
+| [roadmap/](roadmap/) | TODOs and future/unbuilt features. Kept out of the implementation docs on purpose. |
+
+## Conventions
+
+- **`data-models/` describes what is built.** If code changes the `basics`/`features` schema or a calculation rule, update the relevant file here in the same change.
+- **`roadmap/` describes what is not built yet.** When a roadmap item ships, move it into `data-models/` (or `strategies/` if it's a strategy) and delete it from the roadmap.
+- **`strategies/` is analytical background,** partly reconstructed from discussion. Items there tagged `SPECCED`/`OPEN`/`DISMISSED` are not implemented; only `BUILT` maps to code (verify before trusting — see [roadmap/todos.md](roadmap/todos.md) TODO-5).

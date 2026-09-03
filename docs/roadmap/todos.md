@@ -1,0 +1,63 @@
+# TODOs
+
+Actionable, specced items. Ordered by dependency, not priority. When an item ships, move its
+description into [../data-models/](../data-models/) (or [../strategies/](../strategies/) if it's a
+strategy) and delete it here.
+
+## TODO-1 — Integrate historical + current price/volume data
+**Blocks:** market cap, FCF yield, valuation-vs-own-history, MA200 filter, momentum, universe
+liquidity filters, S4, S7.
+
+- NYSE/Nasdaq daily, currently ~1 week lag
+- Requires split and dividend adjustment
+- Requires point-in-time storage — no forward-looking adjusted series
+- Accept: fast-track filing-triggered signals stay out of scope until lag closes
+
+*This is the highest-leverage item. Several other TODOs and strategies are blocked on it.*
+
+## TODO-2 — Implement Lynch category buckets
+- Start with **fast growers + stalwarts** — map to existing quality/growth signals
+- **Cyclicals later**, with sector-normalized mid-cycle earnings
+- **Skip turnarounds and asset plays** (see dismissed strategies)
+- Exclude financials (SIC 6000–6999) from accrual/distress models
+- Treat utilities separately for leverage/capex ratios
+
+## TODO-3 — Define 2–4 coarse regime-conditioning indicators
+Candidates:
+
+| Indicator | Data source |
+|---|---|
+| Index vs MA200 trend | Non-EDGAR (price data — blocked on TODO-1) |
+| Credit spreads (HY OAS) | Non-EDGAR (FRED) |
+| Rate direction | Non-EDGAR (FRED) |
+| M&A deal volume | Non-EDGAR |
+
+**Use as backtest splits and position-sizing inputs. Not as forecasts.** Keep the count low —
+more regimes means thinner samples and worse multiple-testing exposure against only ~2009-onward
+history.
+
+## TODO-4 — Add 13F cloning signal
+- Whitelist of concentrated, long-holding-period managers
+- Signal = new positions or significant adds with large active weight *for that manager*
+- Popularity across many funds = crowding risk flag (exit side), not buy signal
+- Gate through Track A + Track B
+- Overlaps the activist 13D CIK whitelist — decide whether to merge or keep separate whitelists
+
+## TODO-5 — Verify strategy docs against the codebase
+Items tagged `BUILT` in [../strategies/](../strategies/) were reconstructed from conversation
+history, not read from source. Confirm against actual code before relying on them.
+[../data-models/](../data-models/) is the authoritative record of what is implemented.
+
+## Data-model TODOs (blocked on external data)
+
+Carried from the feature implementation. All need data the current `basics`/`features` pipelines
+don't have:
+
+- **Market cap / stock price data source** (blocked on TODO-1). Once one exists: add real FCF Yield
+  (`fcf_ttm / market_cap`) to `quality_fcf.py`, and consider the classic market-cap-based Altman
+  Z-score (manufacturers) alongside the current book-value-only Z''.
+- **Industry/SIC-based gating.** `red_flag_altman_z_score.py` doesn't exclude financial-sector
+  companies or pick manufacturer-specific Z; `red_flag_inventory_revenue_divergence.py` only
+  self-scopes to physical-goods companies via `inventory` being non-null, not a real industry join.
+  Both would need `basics` joined against `data/companies.parquet`'s SIC code, which isn't wired in
+  yet.

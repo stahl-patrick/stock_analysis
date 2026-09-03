@@ -1,0 +1,72 @@
+# `features`
+
+`basics` plus derived/rolling metrics. Produced by chaining the functions in
+`src/stock_analysis/features/`.
+
+[add_all_features(basics)](../../src/stock_analysis/features/__init__.py) is the single
+entry point both `feature_modelling.ipynb` and `refresh_bulk_company_facts.ipynb` call:
+`basics` in, TTM/trend/rule_of_40 + every Track A/B feature below out, in one call.
+
+**Design rules:**
+
+- Each function's signature is `basics: DataFrame -> DataFrame`; it recomputes any TTM
+  values it needs internally from `basics` rather than depending on another feature function
+  having run first. So each is independently importable, troubleshootable, and testable.
+- `basics` stays the harmonized source of truth; features are always **additive** on top of
+  it. Features are **not** used to drop rows — only `REQUIRED_TTM_COLUMNS`, the original
+  TTM/trend/rule_of_40 completeness check, drops rows (those without a full trailing-twelve-
+  month history). A company missing e.g. `sga_expense` simply has a `null` `beneish_m_score`,
+  not a dropped row.
+- Each feature file is named `quality_<name>.py` (Track A) or `red_flag_<name>.py` (Track B),
+  one function per file.
+
+## Core derived metrics
+
+| Column(s) | Calculation | Added by |
+|---|---|---|
+| `revenue_ttm`, `net_income_ttm`, `operating_income_ttm`, `operating_cash_flow_ttm` | Trailing 4-quarter rolling sum per company. `null` for a company's first 3 quarters. | [add_trailing_twelve_months()](../../src/stock_analysis/features/add_trailing_twelve_months.py) |
+| `revenue_trend_rolling_12_months` | YoY growth of TTM revenue: `TTM_rev[t] / TTM_rev[t-4] - 1`. | [add_revenue_trend_rolling_12_months()](../../src/stock_analysis/features/add_revenue_trend_rolling_12_months.py) |
+| `rule_of_40` | TTM revenue growth % + TTM operating margin %; ≥ 40 signals a healthy company. | [add_rule_of_40()](../../src/stock_analysis/features/add_rule_of_40.py) |
+
+## Track A — quality (positive signals)
+
+| File | Columns added | Calculation |
+|---|---|---|
+| [quality_gross_profitability.py](../../src/stock_analysis/features/quality_gross_profitability.py) | `gross_profitability` | Novy-Marx (2013): TTM (revenue − cost_of_revenue) / avg4(total_assets). |
+| [quality_fcf.py](../../src/stock_analysis/features/quality_fcf.py) | `fcf`, `fcf_ttm`, `fcf_margin`, `fcf_margin_trend` | Free cash flow (operating cash flow − capex), its TTM margin, and YoY margin trend. FCF *Yield* (FCF/market cap) is a roadmap item — no price data source yet. |
+| [quality_piotroski_f_score.py](../../src/stock_analysis/features/quality_piotroski_f_score.py) | `piotroski_f_score` (0-9) | TTM-based, quarterly-updated adaptation of the 9 binary Piotroski components (profitability, leverage/liquidity/funding, operating efficiency). Missing inputs count as "not met" rather than nulling the score. |
+| [quality_net_share_issuance.py](../../src/stock_analysis/features/quality_net_share_issuance.py) | `net_share_issuance` | Negative of YoY `common_shares_outstanding` growth; buybacks positive, dilution negative. |
+| [quality_roa_stability.py](../../src/stock_analysis/features/quality_roa_stability.py) | `roa_ttm`, `roa_volatility_12q` | TTM ROA level plus rolling 12-quarter std of quarterly ROA (stability). |
+| [quality_revenue_acceleration.py](../../src/stock_analysis/features/quality_revenue_acceleration.py) | `revenue_acceleration`, `revenue_acceleration_gated` | Change in TTM YoY revenue growth vs. the prior quarter; the gated column is only non-null when TTM gross margin is stable or rising. |
+
+Insider Cluster Buys (Track A #7) is intentionally **not implemented** — see
+[../roadmap/future-features.md](../roadmap/future-features.md).
+
+## Track B — integrity / distress (red flags)
+
+| File | Columns added | Calculation |
+|---|---|---|
+| [red_flag_sloan_accruals.py](../../src/stock_analysis/features/red_flag_sloan_accruals.py) | `sloan_accruals`, `sloan_accruals_flag` | Sloan (1996): (TTM net_income − TTM operating_cash_flow) / avg4(total_assets); flagged when \|value\| > 0.10. |
+| [red_flag_cfo_ni_divergence.py](../../src/stock_analysis/features/red_flag_cfo_ni_divergence.py) | `cfo_ni_divergence_count_8q`, `cfo_ni_divergence_flag` | Count of the trailing 8 quarters where net_income > operating_cash_flow; flagged at ≥ 6 of 8. |
+| [red_flag_dso_trend.py](../../src/stock_analysis/features/red_flag_dso_trend.py) | `dso`, `dso_trend`, `dso_trend_flag` | Days Sales Outstanding vs. TTM revenue and its YoY trend; flagged when DSO is rising while revenue growth is flat/decelerating (≤ 5% YoY). |
+| [red_flag_beneish_m_score.py](../../src/stock_analysis/features/red_flag_beneish_m_score.py) | `beneish_m_score`, `beneish_m_score_flag` | Beneish (1999) 8-variable earnings-manipulation model on TTM/YoY inputs; flagged above -1.78. AQI is approximated (current assets + PP&E only, no short-term-investments column); nulls whenever `sga_expense` is missing for that filer. |
+| [red_flag_altman_z_score.py](../../src/stock_analysis/features/red_flag_altman_z_score.py) | `altman_z_double_prime_score`, `altman_z_score_flag` | Altman Z'' (book-value variant, no market cap needed); flagged in the distress zone (< 1.1). Does not yet exclude financials or distinguish manufacturers (classic Z) — see roadmap. |
+| [red_flag_goodwill_concentration.py](../../src/stock_analysis/features/red_flag_goodwill_concentration.py) | `goodwill_concentration`, `goodwill_impairment_trailing_3y`, `goodwill_impairment_flag_3y` | Goodwill / total_assets, plus whether any impairment occurred in the trailing 12 quarters. |
+| [red_flag_inventory_revenue_divergence.py](../../src/stock_analysis/features/red_flag_inventory_revenue_divergence.py) | `inventory_revenue_divergence`, `inventory_revenue_divergence_flag` | YoY inventory growth minus YoY revenue growth; flagged above 10 percentage points. Naturally null (never flags) for companies with no reported `inventory`, a rough physical-goods proxy without an industry join. |
+
+NT Filing Flag and Auditor Change Flag (Track B #8-9) are intentionally **not implemented** —
+see [../roadmap/future-features.md](../roadmap/future-features.md).
+
+## Bulk `basics` / features output
+
+`data/modelled/basics/bulk_company_basics.parquet` has the same schema and column meanings as
+per-submission `basics` (one row per company/quarter instead of one row per submission). Feed
+it to the same `src/stock_analysis/features/` functions to get the same feature columns; the
+bulk pipeline writes them to `data/modelled/features/bulk_features.parquet`.
+
+## Tests
+
+[tests/test_quality_and_red_flag_features.py](../../tests/test_quality_and_red_flag_features.py)
+covers all 13 Track A/B functions against an independently-computed (plain-Python, not polars)
+synthetic 12-quarter fixture. See [building-blocks.md](building-blocks.md) for the TTM/trend/
+rule_of_40 regression suite.
