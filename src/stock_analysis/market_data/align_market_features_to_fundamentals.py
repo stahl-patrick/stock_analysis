@@ -12,6 +12,7 @@ def align_market_features_to_fundamentals(
         "cik",
         "company_ticker",
         "filing_date",
+        "period_end",
         "common_shares_outstanding",
     }
     market_required = {
@@ -60,6 +61,7 @@ def align_market_features_to_fundamentals(
     market_cap = pl.col("close") * pl.col("common_shares_outstanding")
     expressions = [
         market_cap.alias("market_cap"),
+        pl.col("period_end").alias("market_cap_shares_date"),
         pl.lit(False).alias("market_data_point_in_time_safe"),
     ]
     if "fcf_ttm" in aligned.columns:

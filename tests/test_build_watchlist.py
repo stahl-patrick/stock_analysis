@@ -71,8 +71,8 @@ def _build(top_n, market_features=None):
         _quality_features(),
         _red_flags(),
         _companies(),
-        market_features,
         top_n=top_n,
+        market_features=market_features,
     )
 
 
@@ -82,6 +82,11 @@ def test_top_n_selection_and_ranking():
     assert wl["company_ticker"].to_list() == ["AAA", "BBB"]  # C excluded
     assert wl["score_rank"].to_list() == [1, 2]
     assert wl["watchlist_score"][0] > wl["watchlist_score"][1]
+
+
+def test_top_n_remains_fourth_positional_argument():
+    wl = build_watchlist(_quality_features(), _red_flags(), _companies(), 2)
+    assert wl.height == 2
 
 
 def test_one_row_per_company_and_latest_quarter_used():
@@ -106,7 +111,7 @@ def test_reason_event_date_and_red_flags_populated():
 
 
 def test_market_filters_apply_when_market_columns_are_present():
-    market_features = _quality_features().select("cik", "period_end").with_columns(
+    market_features = _quality_features().select("cik").unique().with_columns(
         pl.when(pl.col("cik") == "0000000001").then(10.0).otherwise(4.0).alias("close"),
         pl.lit(500_000_000.0).alias("market_cap"),
         pl.lit(2_000_000.0).alias("median_dollar_volume_63d"),
@@ -119,7 +124,7 @@ def test_market_filters_apply_when_market_columns_are_present():
 
 
 def test_partial_market_columns_raise():
-    market_features = _quality_features().select("cik", "period_end").with_columns(
+    market_features = _quality_features().select("cik").unique().with_columns(
         pl.lit(10.0).alias("close")
     )
 

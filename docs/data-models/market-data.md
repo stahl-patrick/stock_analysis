@@ -69,6 +69,7 @@ notebook persists the selected columns as a separate fact table at
 |---|---|
 | `trade_date`, `close` | Market bar used for the filing row. |
 | `market_cap` | `close * common_shares_outstanding`. |
+| `market_cap_shares_date` | Fundamental `period_end` of the reported share count used in the estimate. |
 | `fcf_yield` | `fcf_ttm / market_cap`; null when market cap is unavailable or non-positive. |
 | `median_dollar_volume_63d` | Liquidity input at the aligned market date. |
 | `moving_average_200d`, `above_moving_average_200d` | Trend input at the aligned market date. |
@@ -77,3 +78,11 @@ notebook persists the selected columns as a separate fact table at
 
 The filing-date join prevents simple report-date lookahead, but it does not make the latest-only
 adjusted source point-in-time safe.
+
+## Latest market snapshot
+
+`data/modelled/market_features/latest.parquet` contains one row per mapped CIK for current
+screening. It combines the latest Stooq trading row with the latest reported
+`common_shares_outstanding` and `fcf_ttm`. The watchlist uses this table, not the historical
+filing-date-aligned fact, so price and liquidity filters reflect the current Stooq snapshot.
+`market_cap_shares_date` makes the age of the reported share count explicit.

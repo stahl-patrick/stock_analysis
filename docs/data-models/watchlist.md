@@ -21,7 +21,7 @@ Selection ranks the **latest quarter per company** by `watchlist_score`, current
 top `top_n` (default 100) kept. Two-track doctrine is preserved — only quality signals feed
 the score; Track B red flags are surfaced alongside, never blended in.
 
-When market columns are present, the latest row must also pass the implemented universe floors:
+When the latest market snapshot is supplied, the company must also pass the implemented universe floors:
 close at least `$5`, market cap at least `$300M`, and trailing 63-session median dollar volume at
 least `$1M`. These are screening gates only; MA200 and momentum are carried as separate signals
 and are not blended into the placeholder quality score.

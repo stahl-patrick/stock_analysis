@@ -32,6 +32,7 @@ MARKET_OUTPUT_COLUMNS = [
     "trade_date",
     "close",
     "market_cap",
+    "market_cap_shares_date",
     "fcf_yield",
     "median_dollar_volume_63d",
     "moving_average_200d",
@@ -78,16 +79,17 @@ def build_watchlist(
     quality_features: pl.DataFrame,
     red_flags: pl.DataFrame,
     companies: pl.DataFrame,
-    market_features: pl.DataFrame | None = None,
     top_n: int = 100,
     *,
+    market_features: pl.DataFrame | None = None,
     minimum_price: float = 5.0,
     minimum_market_cap: float = 300_000_000.0,
     minimum_median_dollar_volume: float = 1_000_000.0,
 ) -> pl.DataFrame:
     """Select the top companies from the star-schema fact tables.
 
-    Quality and red-flag facts are required. When the optional market fact is supplied,
+    Quality and red-flag facts are required. ``top_n`` remains the fourth positional
+    argument for compatibility. When the optional current market snapshot is supplied,
     the latest rows must pass the price, market-cap, and liquidity floors before ranking.
     """
     latest = (
@@ -96,7 +98,9 @@ def build_watchlist(
         .join(red_flags, on=["cik", "period_end"], how="left")
     )
     if market_features is not None:
-        latest = latest.join(market_features, on=["cik", "period_end"], how="left")
+        if market_features["cik"].n_unique() != market_features.height:
+            raise ValueError("market_features must contain at most one current row per cik")
+        latest = latest.join(market_features, on="cik", how="left")
 
     dimension = companies.select(
         "cik",

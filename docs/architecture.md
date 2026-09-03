@@ -99,6 +99,7 @@ Two caveats:
 | `data/modelled/market_data/daily_prices.parquet` | Normalized Stooq daily OHLCV for US stocks and ETFs. |
 | `data/modelled/market_data/daily_market_features.parquet` | Daily prices plus dollar volume, 63-session median liquidity, MA200, and 12-minus-1 price momentum. |
 | `data/modelled/market_features/bulk_features.parquet` | **Market fact** (`cik` × `period_end`): filing-date-aligned price, market cap, FCF yield, liquidity, MA200, and momentum. |
+| `data/modelled/market_features/latest.parquet` | **Current market snapshot** (`cik`): latest Stooq price/signals combined with latest reported shares and FCF for watchlist filters. |
 | `temp/bulk_company_basics_concepts.parquet` | XBRL concept inventory (taxonomy/concept/label + company/fact counts) discovered while parsing the bulk snapshot. Diagnostic, not part of the `basics` data model — kept out of `data/modelled/` on purpose. |
 | `temp/bulk_company_basics_summary.json` | Run summary for the bulk parser: files seen, companies written/skipped, skip reasons. Same diagnostic-only treatment. |
 

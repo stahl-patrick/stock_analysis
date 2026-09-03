@@ -16,6 +16,7 @@ from stock_analysis.market_data.align_market_features_to_fundamentals import (
     align_market_features_to_fundamentals,
 )
 from stock_analysis.market_data.build_stooq_security_bridge import build_stooq_security_bridge
+from stock_analysis.market_data.build_latest_market_snapshot import build_latest_market_snapshot
 from stock_analysis.market_data.extract_stooq_daily_prices import extract_stooq_daily_prices
 from stock_analysis.market_data.get_stooq_bulk_archive import (
     StooqBrowserDownloadRequiredError,
@@ -218,6 +219,7 @@ def test_align_market_features_uses_latest_price_on_or_before_filing_date() -> N
             "cik": ["0000320193", "0000320193"],
             "company_ticker": ["AAPL", "AAPL"],
             "filing_date": [date(2024, 1, 6), date(2024, 1, 8)],
+            "period_end": [date(2023, 9, 30), date(2023, 12, 31)],
             "common_shares_outstanding": [100.0, 100.0],
             "fcf_ttm": [500.0, 600.0],
         }
@@ -239,5 +241,40 @@ def test_align_market_features_uses_latest_price_on_or_before_filing_date() -> N
 
     assert result["trade_date"].to_list() == [date(2024, 1, 5), date(2024, 1, 8)]
     assert result["market_cap"].to_list() == pytest.approx([1000.0, 1200.0])
+    assert result["market_cap_shares_date"].to_list() == [
+        date(2023, 9, 30),
+        date(2023, 12, 31),
+    ]
     assert result["fcf_yield"].to_list() == pytest.approx([0.5, 0.5])
     assert result["market_data_point_in_time_safe"].to_list() == [False, False]
+
+
+def test_build_latest_market_snapshot_uses_current_price_and_latest_reported_shares() -> None:
+    fundamentals = pl.DataFrame(
+        {
+            "cik": ["0000320193", "0000320193"],
+            "company_ticker": ["AAPL", "AAPL"],
+            "period_end": [date(2023, 12, 31), date(2024, 3, 31)],
+            "common_shares_outstanding": [110.0, 100.0],
+            "fcf_ttm": [400.0, 500.0],
+        }
+    )
+    market = pl.DataFrame(
+        {
+            "cik": ["0000320193", "0000320193"],
+            "company_ticker": ["AAPL", "AAPL"],
+            "trade_date": [date(2024, 4, 1), date(2024, 6, 1)],
+            "close": [10.0, 20.0],
+            "median_dollar_volume_63d": [1_000_000.0, 2_000_000.0],
+            "moving_average_200d": [9.0, 15.0],
+            "above_moving_average_200d": [True, True],
+            "momentum_12_1_price_return": [0.1, 0.2],
+        }
+    )
+
+    result = build_latest_market_snapshot(fundamentals, market)
+
+    assert result["trade_date"].to_list() == [date(2024, 6, 1)]
+    assert result["market_cap"].to_list() == [2000.0]
+    assert result["market_cap_shares_date"].to_list() == [date(2024, 3, 31)]
+    assert result["fcf_yield"].to_list() == [0.25]
