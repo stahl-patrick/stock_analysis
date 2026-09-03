@@ -22,6 +22,11 @@ COMPANY_FACTS_SCHEMA: dict[str, dict[str, Any]] = {
         "fallback_concepts": ["us-gaap:NetIncomeLoss"],
         "period_type": "duration",
     },
+    "operating_income": {
+        "standard_names": ["Operating Income", "Operating Income (Loss)"],
+        "fallback_concepts": ["us-gaap:OperatingIncomeLoss"],
+        "period_type": "duration",
+    },
     "total_assets": {
         "standard_names": ["Total Assets"],
         "fallback_concepts": ["us-gaap:Assets"],
@@ -45,6 +50,110 @@ COMPANY_FACTS_SCHEMA: dict[str, dict[str, Any]] = {
         "fallback_concepts": ["us-gaap:NetCashProvidedByUsedInOperatingActivities"],
         "period_type": "duration",
     },
+    "cost_of_revenue": {
+        "standard_names": ["Total Cost of Revenue", "Cost of Goods Sold", "Cost of Goods and Services Sold", "Cost of Sales"],
+        "fallback_concepts": [
+            "us-gaap:CostOfRevenue",
+            "us-gaap:CostOfGoodsAndServicesSold",
+            "us-gaap:CostOfGoodsSold",
+            "us-gaap:CostOfSales",
+        ],
+        "period_type": "duration",
+    },
+    "sga_expense": {
+        "standard_names": ["Selling, General and Administrative Expense"],
+        "fallback_concepts": ["us-gaap:SellingGeneralAndAdministrativeExpense"],
+        "period_type": "duration",
+    },
+    "depreciation_and_amortization": {
+        "standard_names": ["Depreciation and Amortization"],
+        "fallback_concepts": [
+            "us-gaap:DepreciationAndAmortization",
+            "us-gaap:DepreciationDepletionAndAmortization",
+            "us-gaap:Depreciation",
+            "us-gaap:AmortizationOfIntangibleAssets",
+        ],
+        "period_type": "duration",
+    },
+    "capex": {
+        "standard_names": ["Payments for Property, Plant and Equipment"],
+        "fallback_concepts": [
+            "us-gaap:PaymentsToAcquirePropertyPlantAndEquipment",
+            "us-gaap:PaymentsToAcquireProductiveAssets",
+        ],
+        "period_type": "duration",
+    },
+    "goodwill_impairment": {
+        "standard_names": [],
+        "fallback_concepts": ["us-gaap:GoodwillImpairmentLoss"],
+        "period_type": "duration",
+    },
+    "total_current_assets": {
+        "standard_names": ["Total Current Assets"],
+        "fallback_concepts": ["us-gaap:AssetsCurrent"],
+        "period_type": "instant",
+    },
+    "total_current_liabilities": {
+        "standard_names": ["Total Current Liabilities"],
+        "fallback_concepts": ["us-gaap:LiabilitiesCurrent"],
+        "period_type": "instant",
+    },
+    "accounts_receivable": {
+        "standard_names": ["Accounts Receivable"],
+        "fallback_concepts": [
+            "us-gaap:AccountsReceivableNetCurrent",
+            "us-gaap:ReceivablesNetCurrent",
+            "us-gaap:AccountsReceivableNet",
+            "us-gaap:AccountsReceivableGross",
+        ],
+        "period_type": "instant",
+    },
+    "inventory": {
+        "standard_names": ["Inventory"],
+        "fallback_concepts": [
+            "us-gaap:InventoryNet",
+            "us-gaap:InventoryGross",
+            "us-gaap:InventoryFinishedGoods",
+        ],
+        "period_type": "instant",
+    },
+    "goodwill": {
+        "standard_names": ["Goodwill"],
+        "fallback_concepts": ["us-gaap:Goodwill"],
+        "period_type": "instant",
+    },
+    "long_term_debt": {
+        "standard_names": ["Long Term Debt"],
+        "fallback_concepts": [
+            "us-gaap:LongTermDebtNoncurrent",
+            "us-gaap:LongTermDebt",
+            "us-gaap:LongTermDebtAndCapitalLeaseObligations",
+            "us-gaap:LongTermBorrowings",
+        ],
+        "period_type": "instant",
+    },
+    "retained_earnings": {
+        "standard_names": ["Retained Earnings"],
+        "fallback_concepts": [
+            "us-gaap:RetainedEarningsAccumulatedDeficit",
+            "us-gaap:RetainedEarnings",
+        ],
+        "period_type": "instant",
+    },
+    "property_plant_equipment": {
+        "standard_names": ["Property, Plant and Equipment"],
+        "fallback_concepts": [
+            "us-gaap:PropertyPlantAndEquipmentNet",
+            "us-gaap:PropertyPlantAndEquipmentGross",
+            "us-gaap:FixedAssets",
+        ],
+        "period_type": "instant",
+    },
+    "common_shares_outstanding": {
+        "standard_names": ["Common Stock Shares Outstanding"],
+        "fallback_concepts": ["us-gaap:CommonStockSharesOutstanding"],
+        "period_type": "instant",
+    },
 }
 
 SUPPORTED_FORMS = {"10-Q", "10-Q/A", "10-K", "10-K/A"}
@@ -64,19 +173,19 @@ def extract_company_facts(
     entity_info = getattr(xb, "entity_info", {}) if xb is not None else {}
 
     filing_period_end = str(filing.period_of_report) if filing.period_of_report else None
+    if not filing_period_end:
+        raise ValueError(f"Filing {filing.accession_number} has no period_of_report")
+
     is_annual = filing.form in {"10-K", "10-K/A"}
     fiscal_period = entity_info.get("fiscal_period")
+    fiscal_year_end_month = entity_info.get("fiscal_year_end_month")
 
     if is_annual:
         fiscal_period = fiscal_period or "FY"
     elif fiscal_period not in {"Q1", "Q2", "Q3", "Q4"}:
-        raise ValueError(
-            f"Filing {filing.accession_number} is not tagged as a fiscal quarter. "
-            f"Detected fiscal_period={entity_info.get('fiscal_period')!r}"
-        )
-
-    if not filing_period_end:
-        raise ValueError(f"Filing {filing.accession_number} has no period_of_report")
+        # Filings before ~2013 often omit DocumentFiscalPeriodFocus. Derive the
+        # quarter from the period end date relative to the fiscal year end.
+        fiscal_period = _derive_fiscal_quarter(filing_period_end, fiscal_year_end_month)
 
     facts: dict[str, NumericFact] = {}
     extraction_errors: dict[str, str] = {}
@@ -136,6 +245,26 @@ def _unwrap_submission(submission_or_filing: Any) -> tuple[Any, str | None]:
     filing = getattr(submission_or_filing, "filing", submission_or_filing)
     company_ticker = getattr(submission_or_filing, "company_ticker", None)
     return filing, company_ticker
+
+
+def _derive_fiscal_quarter(period_end: str, fiscal_year_end_month: Any | None) -> str:
+    """Derive Q1-Q4 from the period end date relative to the fiscal year end.
+
+    Used for older 10-Q filings that omit the DocumentFiscalPeriodFocus tag.
+    Falls back to a calendar year end (December) when the fiscal year end month
+    is unknown.
+    """
+    period_end_month = pd.to_datetime(period_end, errors="coerce").month
+    if period_end_month is None or pd.isna(period_end_month):
+        raise ValueError(f"Cannot derive fiscal quarter from period_of_report={period_end!r}")
+
+    fye_month = int(fiscal_year_end_month) if fiscal_year_end_month else 12
+    months_into_year = (int(period_end_month) - fye_month) % 12
+    quarter = round(months_into_year / 3)
+    # months_into_year == 0 means the period ends on the fiscal year end (Q4/FY);
+    # for a 10-Q the next-closest quarter is Q4.
+    quarter = 4 if quarter in (0, 4) else quarter
+    return f"Q{quarter}"
 
 
 def _get_financials(filing: Any) -> Any | None:

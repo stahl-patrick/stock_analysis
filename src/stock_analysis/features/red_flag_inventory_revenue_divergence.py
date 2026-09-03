@@ -1,0 +1,37 @@
+from __future__ import annotations
+
+import polars as pl
+
+from stock_analysis.features.add_trailing_twelve_months import ttm_expr
+
+
+def add_inventory_revenue_divergence(basics: pl.DataFrame) -> pl.DataFrame:
+    """Add `inventory_revenue_divergence` and `inventory_revenue_divergence_flag`.
+
+    Inventory growing meaningfully faster than revenue can signal demand weakness
+    or channel problems:
+
+        inventory_growth = inventory[t] / inventory[t-4] - 1
+        revenue_growth_ttm = TTM_revenue[t] / TTM_revenue[t-4] - 1
+        inventory_revenue_divergence = inventory_growth - revenue_growth_ttm
+
+    The flag marks divergence > 0.10 (10 percentage points YoY, tunable). Note this
+    metric is naturally null (and so never flags) for companies that don't report an
+    `inventory` balance at all (e.g. software/service companies), which serves as a
+    rough physical-goods-industry proxy without needing an explicit SIC/industry
+    join — a true industry-based gate is a documented TODO, not implemented here.
+
+    Requires: `inventory`, `revenue`.
+    """
+    inventory_growth = pl.col("inventory") / pl.col("inventory").shift(4).over(
+        "company_ticker"
+    ) - 1
+    revenue_ttm = ttm_expr("revenue")
+    revenue_growth_ttm = revenue_ttm / revenue_ttm.shift(4).over("company_ticker") - 1
+    inventory_revenue_divergence = inventory_growth - revenue_growth_ttm
+    return basics.with_columns(
+        inventory_revenue_divergence.alias("inventory_revenue_divergence"),
+        (inventory_revenue_divergence > 0.10)
+        .fill_null(False)
+        .alias("inventory_revenue_divergence_flag"),
+    )

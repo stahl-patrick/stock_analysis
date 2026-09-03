@@ -118,10 +118,16 @@ def test_msft_company_facts_extraction(setup_edgar, expected):
     assert company_facts.fiscal_period == expected["fiscal_period"]
     assert company_facts.fiscal_quarter == expected["fiscal_quarter"]
 
-    # Verify no extraction errors
-    assert not company_facts.extraction_errors, (
-        f"Extraction errors for {expected['accession_number']}: "
-        f"{company_facts.extraction_errors}"
+    # Verify no extraction errors for the original core facts. Extended facts
+    # added later (e.g. sga_expense, goodwill_impairment) are best-effort: not
+    # every filer tags them, so they may legitimately have extraction errors.
+    core_errors = {
+        fact_name: reason
+        for fact_name, reason in company_facts.extraction_errors.items()
+        if fact_name in expected["facts"]
+    }
+    assert not core_errors, (
+        f"Extraction errors for {expected['accession_number']}: {core_errors}"
     )
 
     # Verify fact values
