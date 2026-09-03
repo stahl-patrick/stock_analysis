@@ -51,6 +51,19 @@ Items tagged `BUILT` in [../strategies/](../strategies/) were reconstructed from
 history, not read from source. Confirm against actual code before relying on them.
 [../data-models/](../data-models/) is the authoritative record of what is implemented.
 
+## TODO-6 — Storage/reconciliation evolutions (deferred by design)
+Rationale and recommended approaches are captured in
+[../architecture.md](../architecture.md#design-decisions-captured-for-the-future). Not
+urgent; revisit when scale or a bulk refresh forces them:
+
+- **Partition `basics` by company** for incremental rebuilds, once the curated universe
+  makes the current full rebuild slow. Today the monolithic `basics.parquet` rebuilds in
+  well under a second, so this is deliberately not built.
+- **Bulk ↔ per-submission reconciliation policy.** The two pipelines write separate frames
+  today; decide whether to union them (recommended: precedence to per-submission on
+  overlapping `(cik, period_end)`, with a divergence flag) or keep them separate by role,
+  before a bulk refresh makes their overlap live.
+
 ## Data-model TODOs (blocked on external data)
 
 Carried from the feature implementation. All need data the current `basics`/`features` pipelines

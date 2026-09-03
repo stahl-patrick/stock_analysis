@@ -101,3 +101,58 @@ Two caveats:
 | [feature_modelling.ipynb](../notebooks/feature_modelling.ipynb) | Per submission, step 3 | Load `basics.parquet`, apply the `src/stock_analysis/features/` functions, drop incomplete rows, write `features.parquet`. |
 | [full_company_info.ipynb](../notebooks/full_company_info.ipynb) | Supporting/reference | Build the company dimension dataset (`data/companies.parquet`) from the SEC bulk submissions archive. Feeds `add_company_sector` in both facts pipelines. |
 | [exploratory_analysis.ipynb](../notebooks/exploratory_analysis.ipynb) | Ad hoc | Scratch notebook for exploring whatever is currently under `data/modelled/`. |
+
+## Design decisions (captured for the future)
+
+Rationale for how the storage layers are shaped, and the evolutions we've deliberately
+deferred. None of the "future" items are built yet.
+
+### The `parsed_submissions/` layer stays
+
+`data/parsed_submissions/` (one parquet per filing, ~15 KiB each) is **not redundant**
+with edgartools' `~/data/edgar` cache. Three distinct layers stack:
+
+1. `~/data/edgar/` — edgartools caches raw filing documents + XBRL.
+2. `data/parsed_submissions/` — caches the result of **our** extraction
+   (`extract_company_facts`: standardized concept mapping + fallbacks), and doubles as
+   the raw source-of-record at filing grain — it keeps the columns `basics` drops
+   (`accession_number`, `extracted_at`, `extraction_errors_json`). Append-only, matching
+   SEC (new filing/amendment → new accession → new file; originals never rewritten).
+3. `data/modelled/` — combined, normalized, feature-enriched views.
+
+Keeping layer 2 decouples the **expensive** step (network + XBRL parse per filing) from
+cheap re-modelling: editing `normalize_discrete_quarters` or adding a feature rebuilds
+`basics` from a few MiB of local files in well under a second, with no SEC round-trips.
+Drop it only if the per-submission pipeline is abandoned for bulk.
+
+### `basics.parquet` is a full rebuild — and that's fine, for now
+
+`basics` is a **recomputed combined view**, not a concatenation of per-run files, because
+normalization needs each company's full history together (discrete Q4 = `FY − (Q1+Q2+Q3)`;
+TTM = trailing 4 quarters; YoY = shift 4). A run that adds only the latest 10-Q cannot
+normalize itself in isolation. Rebuild cost is negligible at current and bulk scale
+(sub-second to seconds), so we keep the single monolithic `basics.parquet` (KISS).
+
+**Future evolution — partition `basics` by company.** Every normalization/feature window
+is `.over(company_ticker/cik)`, so when the curated universe grows enough that full
+re-extract/rebuild time hurts, partition `basics` per company
+(`data/modelled/basics/company_ticker=XXX/…`) and recompute only companies with new
+filings. The union of the per-company files is the full history, updated incrementally
+and correctly; Polars scans the partitioned dataset back as one frame.
+
+### Reconciling bulk history with per-submission (unresolved policy)
+
+The bulk and per-submission pipelines currently write **separate** frames with the same
+schema (`bulk_company_basics.parquet` vs `basics.parquet`); nothing unions them, so today
+they never overlap. When bulk is refreshed to cover quarters a curated ticker already has,
+the same `(cik, period_end)` will appear in both with potentially different values —
+different quarterization (`edgar.ttm.TTMCalculator` vs `normalize_discrete_quarters`) and
+different provenance (a bulk row's metadata is taken from the *revenue* fact and can mix
+accessions; a per-submission row has one true accession).
+
+**Recommended (not yet decided/built):** if a single continuous series per name is wanted,
+union on `(cik, period_end)` preferring **per-submission** (richer extraction, single true
+accession, point-in-time correct), fall back to **bulk** for history and non-curated
+companies; add a `source` column and a divergence guard that *flags* rather than silently
+resolves disagreements beyond a tolerance. Alternative is to keep them separate by role
+(bulk = broad cross-sectional screen; per-submission = deep point-in-time analysis).
