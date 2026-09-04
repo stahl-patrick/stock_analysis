@@ -22,7 +22,13 @@ def save_company_facts_parquet(
     )
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    pd.DataFrame([company_facts.as_flat_record()]).to_parquet(output_path, index=False)
+    frame = pd.DataFrame([company_facts.as_flat_record()])
+    # Numeric facts must be a stable float dtype even when the value is None; otherwise
+    # an all-null single-row column is written as a null-typed column, which clashes with
+    # float64 in other filings' files when the parsed_submissions tree is read together.
+    fact_columns = [c for c in company_facts.facts if c in frame.columns]
+    frame[fact_columns] = frame[fact_columns].astype("float64")
+    frame.to_parquet(output_path, index=False)
     return output_path
 
 
