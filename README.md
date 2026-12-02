@@ -34,3 +34,7 @@ them. SEC requests require a valid identity and compliance with SEC access polic
 For unattended refreshes, see [docs/homelab-schedule.md](docs/homelab-schedule.md); the
 [Dockerfile](Dockerfile) and [container/README.md](container/README.md) package the same
 scripts for the home-lab Docker host.
+
+The read-only Streamlit dashboard needs the `app` extra
+(`.venv/bin/python -m pip install -e ".[dev,app]"`) and runs with
+`.venv/bin/streamlit run app/Home.py`; see [docs/dashboard.md](docs/dashboard.md).

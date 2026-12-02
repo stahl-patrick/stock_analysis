@@ -111,6 +111,23 @@ def test_one_row_per_company_and_latest_quarter_used():
     )
 
 
+def test_published_percentiles_explain_the_scores():
+    from stock_analysis.watchlist.score_watchlist_strategies import QUALITY_WEIGHTS
+
+    wl = _build(3)
+    weighted = pl.sum_horizontal(
+        [pl.col(f"{column}_percentile") * weight for column, weight in QUALITY_WEIGHTS.items()]
+    )
+    assert wl.select((weighted - pl.col("quality_score")).abs().max()).item() < 1e-12
+    aaa = wl.filter(pl.col("company_ticker") == "AAA")
+    assert aaa["gross_profitability_percentile"].to_list() == [1.0, 1.0]
+    # All three companies, including vetoed BBB, form the ranked sector cross-section.
+    assert aaa["sector_peer_count"].to_list() == [3, 3]
+    qvm = wl.filter(pl.col("strategy") == "qvm")
+    assert qvm["value_score"].to_list() == qvm["fcf_yield_percentile"].to_list()
+    assert qvm["momentum_score"].to_list() == qvm["momentum_12_1_price_return_percentile"].to_list()
+
+
 def test_reason_event_date_and_red_flags_populated():
     wl = _build(3)
     assert all("placeholder" not in reason for reason in wl["reason"])

@@ -17,6 +17,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+app = [
+    "streamlit",
+]
 dev = [
     "ipykernel",
     "pytest>=7.0",

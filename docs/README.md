@@ -7,6 +7,8 @@ Project documentation for the SEC filing analysis pipeline.
 | Area | What's here |
 |---|---|
 | [architecture.md](architecture.md) | Pipeline overview, data-flow diagram, notebooks, data folders. |
+| [dashboard.md](dashboard.md) | Streamlit app: watchlist explanations, financial-statement learning page, single-company analysis. |
+| [homelab-schedule.md](homelab-schedule.md) | Unattended refresh scripts, scheduling, and the container image. |
 | [data-models/](data-models/) | **Current implementation.** The `basics` and `features` schemas, every column, and its calculation rule. |
 | [data-models/semantic-model.md](data-models/semantic-model.md) | Five-table Power BI surface, calendar periods, exchange filters, filing-price comparisons, and company KPI views. |
 | [strategies/](strategies/) | Stock strategies, metric/KPI specifications, methodology rules, standing principles — the analytical background the pipeline serves. |

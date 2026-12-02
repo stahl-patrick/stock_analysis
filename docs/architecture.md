@@ -257,6 +257,13 @@ hard Track B veto) → **`watchlist`** (top companies per strategy, with reason 
 context). The bulk panel is the research/screen surface; the watchlist + ownership models are
 the "live" monitoring layer, and both feed the dashboard.
 
+## Streamlit dashboard
+
+[`app/`](../app/) is a read-only Streamlit app over `data/modelled/`: watchlist explanations
+(per-feature sector percentiles and score contributions), a financial-statement learning page
+built from `basics`, and single-company time series. Its logic lives in
+`src/stock_analysis/dashboard/`. See [dashboard.md](dashboard.md).
+
 ## Power BI semantic model
 
 `powerbi/stock_analysis.SemanticModel` exposes exactly five tables: **Date**, **Company**,

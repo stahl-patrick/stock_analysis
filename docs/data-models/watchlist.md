@@ -41,6 +41,8 @@ This does not detect an entirely outdated market dataset.
 | `reason` | Per-signal rationale showing the leading Quality percentiles or all three QVM blocks. |
 | `red_flags`, `red_flag_count`, `forensic_veto` | Active Track B flags. Published rows have no veto, but the fields preserve the rule explicitly. |
 | `gross_profitability`, `fcf_margin`, `piotroski_f_score`, `roa_ttm`, `revenue_acceleration` | Raw Quality inputs. |
+| `*_percentile` (`gross_profitability`, `fcf_margin`, `piotroski_f_score`, `roa_ttm`, `revenue_acceleration`, `fcf_yield`, `momentum_12_1_price_return`) | Sector/date percentile of each input as used in the score; `quality_score` is the weighted sum of the five Quality percentiles, and QVM's `value_score`/`momentum_score` equal the FCF-yield/momentum percentiles. A missing input carries the neutral 0.5 the score used — check the raw column for null. |
+| `sector_peer_count` | Companies in the ranked sector/date cross-section for this strategy (after market filters, before eligibility and veto filtering), including the company itself. Small groups make percentiles uninformative. |
 | `trade_date`, `close`, `market_cap`, `market_cap_shares_date`, `fcf_yield` | Current market/value context. |
 | `source`, `adjustment`, `technical_adjustment` | Price and technical-indicator provenance. |
 | `market_data_reference_date`, `market_data_is_stale` | Newest available market date and whether this company's price is older. |

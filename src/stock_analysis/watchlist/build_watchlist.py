@@ -13,6 +13,14 @@ from stock_analysis.watchlist.score_watchlist_strategies import (
 
 QUALITY_SCORE_COLUMNS = list(QUALITY_WEIGHTS)
 
+# Sector percentiles behind each score, published so consumers can explain a selection.
+# Missing inputs carry the neutral 0.5 the score used; check the raw column for null.
+_PERCENTILE_COLUMNS = [
+    *[f"{column}_percentile" for column in QUALITY_SCORE_COLUMNS],
+    "fcf_yield_percentile",
+    "momentum_12_1_price_return_percentile",
+]
+
 MARKET_FILTER_COLUMNS = [
     "close",
     "market_cap",
@@ -142,6 +150,9 @@ def build_watchlist(
     strategy_date = _strategy_date(latest)
     scored = (
         add_strategy_scores(latest.with_columns(pl.lit(strategy_date).alias("strategy_date")))
+        .with_columns(
+            pl.len().over(["strategy", "sector", "strategy_date"]).alias("sector_peer_count")
+        )
         .filter(pl.col("strategy_eligible") & ~pl.col("forensic_veto"))
         .sort(
             ["strategy", "watchlist_score", "cik"],
@@ -184,6 +195,8 @@ def build_watchlist(
         "red_flag_count",
         "forensic_veto",
         *[column for column in QUALITY_SCORE_COLUMNS if column in selected.columns],
+        *[column for column in _PERCENTILE_COLUMNS if column in selected.columns],
+        "sector_peer_count",
         *[column for column in MARKET_OUTPUT_COLUMNS if column in selected.columns],
         "asof_period_end",
         "event_date",

@@ -1,7 +1,13 @@
 # Container image
 
-Runs the home-lab refresh scripts (see [../docs/homelab-schedule.md](../docs/homelab-schedule.md))
-unattended on the Docker host, writing to a mounted data root instead of the repository.
+The [Dockerfile](../Dockerfile) has two targets built on a shared base:
+
+| Target | Build | Purpose |
+|---|---|---|
+| `jobs` (default) | `docker build .` | Runs the home-lab refresh scripts (see [../docs/homelab-schedule.md](../docs/homelab-schedule.md)) unattended, writing to a mounted data root instead of the repository. |
+| `app` | `docker build --target app .` | Serves the read-only Streamlit dashboard ([../docs/dashboard.md](../docs/dashboard.md)) on port 8501 with a health check at `/_stcore/health`. It reads `STOCK_ANALYSIS_DATA_DIR` (default `/srv/stock-analysis/data/modelled`); mount the data read-only and give it a writable `/tmp` (its `HOME`). |
+
+The sections below describe the `jobs` target.
 
 ## Layout inside the container
 
@@ -18,9 +24,11 @@ UID, and `.env` readable by it. Configuration is never copied into the image.
 
 ## Dependencies
 
-[constraints.txt](constraints.txt) pins the runtime versions the offline test suite passed
-against (`pip freeze` of the development `.venv`, without development-only packages). Regenerate
-it after dependency upgrades and a passing test run.
+[constraints.txt](constraints.txt) pins the versions of the development `.venv` in which the
+offline test suite passed (`pip freeze --exclude-editable`, including the `app` and `dev`
+extras, plus `polars-runtime-compat`). A constraints file only pins packages that are actually
+installed, so development-only entries are harmless. Regenerate it after dependency upgrades
+and a passing test run.
 
 The image also installs `polars-runtime-compat`. The home-lab Docker VM's virtual CPU type does
 not expose AVX/AVX2/FMA, and the default Polars runtime then crashes with an illegal instruction

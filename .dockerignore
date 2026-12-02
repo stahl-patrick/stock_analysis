@@ -5,5 +5,7 @@
 !src/
 !scripts/
 !container/
+!app/
+!.streamlit/
 **/__pycache__
 **/*.pyc

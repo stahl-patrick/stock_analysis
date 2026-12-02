@@ -1,0 +1,53 @@
+# Dashboard (Streamlit app)
+
+A read-only Streamlit app in [../app/](../app/) for exploring the modelled data. Pure logic lives
+in [../src/stock_analysis/dashboard/](../src/stock_analysis/dashboard/) and is covered by
+`tests/test_dashboard_*.py`; the page scripts only load data, call those functions and render.
+
+```bash
+.venv/bin/python -m pip install -e ".[app]"
+.venv/bin/streamlit run app/Home.py
+```
+
+The app reads `data/modelled/` (override with `STOCK_ANALYSIS_DATA_DIR`). Tables are cached per
+file modification time, so a refresh is picked up without restarting. Missing tables produce an
+explanation instead of an error. All pages end with a research-only disclaimer.
+
+## Pages
+
+| Page | Reads | What it shows |
+|---|---|---|
+| Home | `run_status.json`, table presence | Links to the pages and the status of the last scheduled refresh. |
+| Watchlist | `watchlist` | For each strategy, a table of the picks (rows) and selection features (columns). Each cell shows the raw value, coloured by its sector percentile (grey = missing input, scored as a neutral 50th percentile). Hovering or focusing a cell shows the percentile, peer count, weight and contribution; headers explain the feature. A stacked bar chart splits each score into feature contributions, and a detail view explains one pick with its market context. Tickers link to the company page. A warning appears when companies were ranked against fewer than 10 sector peers. |
+| Learn: financial statements | `basics`, `companies` | Income statement, balance sheet and cash-flow statement for any company in `basics`, laid out like the documents (quarterly or annual). Hovering or focusing a line shows its glossary entry (definition, why it matters, XBRL source concepts, caveats); hovering a value shows its period and filing provenance, or the formula and inputs for calculated lines. Key ratios and a balance-sheet identity check follow. |
+| Company analysis | `basics`, `quality`, `red_flags`, `market_quarterly`, `daily_prices`, `watchlist`, `companies` | Header with watchlist membership and active red flags, latest-vs-year-earlier KPIs, sector percentiles, and time-series charts for revenue and earnings, margins, growth, quality, cash versus earnings, balance sheet, risk scores (with flag thresholds) and market data. |
+
+The company picker is shared: the selected company is kept in the session and the `?cik=` query
+parameter, so links can preselect a company.
+
+## Logic modules
+
+| Module | Purpose |
+|---|---|
+| [explain_watchlist.py](../src/stock_analysis/dashboard/explain_watchlist.py) | Feature metadata and `explain_watchlist()`: per-feature contribution = effective weight × sector percentile, summing exactly to `watchlist_score`. Requires the percentile columns published by `build_watchlist()` (see [data-models/watchlist.md](data-models/watchlist.md)). |
+| [build_financial_statements.py](../src/stock_analysis/dashboard/build_financial_statements.py) | `build_financial_statements()`: the three statements, key ratios and identity check as tidy line × period tables with provenance. Annual flows are the sum of four discrete fiscal quarters only when all four exist; balance-sheet lines use fiscal Q4. Calculated lines are null when any input is null. |
+| [financial_glossary.py](../src/stock_analysis/dashboard/financial_glossary.py) | Glossary for every statement line and ratio, including the EdgarTools synonym-group XBRL concepts behind each `basics` column. |
+| [build_company_timeseries.py](../src/stock_analysis/dashboard/build_company_timeseries.py) | `build_company_timeseries()`: one row per period joining `basics`, quality, red-flag and market facts, plus TTM margins, leverage and date-matched year-over-year changes. |
+| [company_sector_percentiles.py](../src/stock_analysis/dashboard/company_sector_percentiles.py) | A company's latest percentile within its sector for key metrics; missing stays missing. |
+| [format_values.py](../src/stock_analysis/dashboard/format_values.py) | Display formatting; missing values render as "—", never as zero. |
+
+Hover overlays are pure CSS (`:hover`/`:focus`, keyboard-focusable) rendered with `st.html`,
+which does not run JavaScript. All data-derived text is HTML-escaped.
+
+## Limitations shown in the app
+
+- Statements are the project's standardized subset of SEC Company Facts, not the as-filed
+  documents. `basics` filing provenance is the latest filing that reported the period's revenue,
+  often a later report's comparative column.
+- Because of that provenance, about 91% of `basics` rows carry a filing date long after period end,
+  and historical market cap / FCF yield are aligned to it. The company page plots only quarters
+  filed within 120 days of period end.
+- Watchlist percentiles are computed among companies that passed the market filters. With prices
+  only for the watchlist universe (Alpaca IEX), peer groups are small; the page warns about this.
+- Financial companies have several red-flag checks disabled by design; the company page lists
+  them rather than implying "no flags".
