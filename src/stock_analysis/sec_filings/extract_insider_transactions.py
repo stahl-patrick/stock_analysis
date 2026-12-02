@@ -30,7 +30,15 @@ def extract_insider_transactions(submission_or_filing: Any) -> list[dict[str, An
     Returns `[]` for a filing with no parsed transactions.
     """
     filing, ticker = _unwrap(submission_or_filing)
-    summary = filing.obj().get_ownership_summary()
+    try:
+        form4 = filing.obj()
+    except Exception:
+        return []
+    if form4 is None:
+        return []
+    summary = form4.get_ownership_summary()
+    if summary is None:
+        return []
 
     issuer_cik = str(getattr(filing, "cik", "") or "").zfill(10)
     reporting_date = getattr(summary, "reporting_date", None)

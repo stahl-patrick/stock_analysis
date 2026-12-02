@@ -3,6 +3,7 @@ from __future__ import annotations
 import polars as pl
 
 from stock_analysis.features.add_trailing_twelve_months import ttm_expr
+from stock_analysis.features.safe_ratio import safe_ratio
 
 
 def add_altman_z_score(basics: pl.DataFrame) -> pl.DataFrame:
@@ -34,10 +35,10 @@ def add_altman_z_score(basics: pl.DataFrame) -> pl.DataFrame:
     total_assets = pl.col("total_assets")
     ebit_ttm = ttm_expr("operating_income")
     altman_z_double_prime_score = (
-        6.56 * (working_capital / total_assets)
-        + 3.26 * (pl.col("retained_earnings") / total_assets)
-        + 6.72 * (ebit_ttm / total_assets)
-        + 1.05 * (pl.col("stockholders_equity") / pl.col("total_liabilities"))
+        6.56 * safe_ratio(working_capital, total_assets)
+        + 3.26 * safe_ratio(pl.col("retained_earnings"), total_assets)
+        + 6.72 * safe_ratio(ebit_ttm, total_assets)
+        + 1.05 * safe_ratio(pl.col("stockholders_equity"), pl.col("total_liabilities"))
     )
     # Exclude financials: their score is not comparable, so leave it undefined.
     in_scope = ~pl.col("is_financial")

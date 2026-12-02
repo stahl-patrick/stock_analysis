@@ -1,0 +1,520 @@
+/// One row per publicly traded company and fiscal quarter from the SEC bulk Company Facts snapshot. Contains normalized raw filing facts and fiscal metadata.
+table 'Basic Metrics'
+	lineageTag: 230e9f9e-bfa8-4e4f-ac6b-0618c2ea81be
+
+	/// Sum of discrete reported quarters assigned to the selected calendar periods; not daily prorating.
+	measure Revenue = SUM('Basic Metrics'[Revenue Value])
+		formatString: $#,##0
+		displayFolder: Period totals
+		lineageTag: ef62bf1b-c495-4719-be3a-cc2da717262d
+
+	measure 'Net Income' = SUM('Basic Metrics'[Net Income Value])
+		formatString: $#,##0
+		displayFolder: Period totals
+		lineageTag: 1560072e-e808-49a1-8940-c9e6895d3629
+
+	measure 'Operating Income' = SUM('Basic Metrics'[Operating Income Value])
+		formatString: $#,##0
+		displayFolder: Period totals
+		lineageTag: 274c7411-93fc-4212-ac7b-16cdd7f2f4dc
+
+	measure 'Operating Cash Flow' = SUM('Basic Metrics'[Operating Cash Flow Value])
+		formatString: $#,##0
+		displayFolder: Period totals
+		lineageTag: 145da312-0acd-4f88-8852-eb4a27d2499d
+
+	measure 'Capital Expenditure' = SUM('Basic Metrics'[Capital Expenditure Value])
+		formatString: $#,##0
+		displayFolder: Period totals
+		lineageTag: f2e56246-89ec-4758-b647-b8da56d51c6c
+
+	measure 'Cost of Revenue' = SUM('Basic Metrics'[Cost of Revenue Value])
+		formatString: $#,##0
+		displayFolder: Period totals
+		lineageTag: d83f7314-2e9e-418d-8bda-4b157161877d
+
+	measure 'SGA Expense' = SUM('Basic Metrics'[SGA Expense Value])
+		formatString: $#,##0
+		displayFolder: Period totals
+		lineageTag: c2465bc7-de59-4fd4-8e64-1d309e9466a7
+
+	measure 'Depreciation and Amortization' = SUM('Basic Metrics'[Depreciation and Amortization Value])
+		formatString: $#,##0
+		displayFolder: Period totals
+		lineageTag: 17e149de-d011-4768-9eb7-e6893c03e54a
+
+	measure 'Goodwill Impairment' = SUM('Basic Metrics'[Goodwill Impairment Value])
+		formatString: $#,##0
+		displayFolder: Period totals
+		lineageTag: caba0d5b-9f94-4a89-9067-3af7e0fb5ea9
+
+	/// Shared endpoint for balance measures; blank at multi-company totals.
+	measure 'Balance Period End' = IF(HASONEVALUE('Company'[CIK]), MAX('Basic Metrics'[Period End]))
+		formatString: yyyy-MM-dd
+		displayFolder: Latest balance in period
+		lineageTag: dfe3aab5-19b9-48e5-a26a-a32c5ed3c38c
+
+	/// Latest observed balance within the selected calendar periods; never summed over quarters.
+	measure 'Total Assets' =
+			VAR _period = MAX('Basic Metrics'[Period End])
+			RETURN IF(
+				HASONEVALUE('Company'[CIK]),
+				CALCULATE(SELECTEDVALUE('Basic Metrics'[Total Assets Value]), KEEPFILTERS('Basic Metrics'[Period End] = _period))
+			)
+		formatString: $#,##0
+		displayFolder: Latest balance in period
+		lineageTag: 73126f38-ae31-44c9-b87a-e61ff948129b
+
+	measure 'Total Liabilities' =
+			VAR _period = MAX('Basic Metrics'[Period End])
+			RETURN IF(
+				HASONEVALUE('Company'[CIK]),
+				CALCULATE(SELECTEDVALUE('Basic Metrics'[Total Liabilities Value]), KEEPFILTERS('Basic Metrics'[Period End] = _period))
+			)
+		formatString: $#,##0
+		displayFolder: Latest balance in period
+		lineageTag: 63a5e1f0-a0a2-458d-adc9-c803ed2597fd
+
+	measure 'Stockholders Equity' =
+			VAR _period = MAX('Basic Metrics'[Period End])
+			RETURN IF(
+				HASONEVALUE('Company'[CIK]),
+				CALCULATE(SELECTEDVALUE('Basic Metrics'[Stockholders Equity Value]), KEEPFILTERS('Basic Metrics'[Period End] = _period))
+			)
+		formatString: $#,##0
+		displayFolder: Latest balance in period
+		lineageTag: d131f449-84b4-48b4-8fb0-637c41aff35e
+
+	measure 'Total Current Assets' =
+			VAR _period = [Balance Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Basic Metrics'[Total Current Assets Value]), KEEPFILTERS('Basic Metrics'[Period End] = _period)))
+		formatString: $#,##0
+		displayFolder: Latest balance in period
+		lineageTag: fbcb981c-d4fd-49c3-ae1d-95d71b4ea0f7
+
+	measure 'Total Current Liabilities' =
+			VAR _period = [Balance Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Basic Metrics'[Total Current Liabilities Value]), KEEPFILTERS('Basic Metrics'[Period End] = _period)))
+		formatString: $#,##0
+		displayFolder: Latest balance in period
+		lineageTag: 435c6e25-cfb7-4176-9b1c-c2142ba79ebc
+
+	measure 'Accounts Receivable' =
+			VAR _period = [Balance Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Basic Metrics'[Accounts Receivable Value]), KEEPFILTERS('Basic Metrics'[Period End] = _period)))
+		formatString: $#,##0
+		displayFolder: Latest balance in period
+		lineageTag: e7587028-e012-4e02-b5bd-5818a1d2e042
+
+	measure Inventory =
+			VAR _period = [Balance Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Basic Metrics'[Inventory Value]), KEEPFILTERS('Basic Metrics'[Period End] = _period)))
+		formatString: $#,##0
+		displayFolder: Latest balance in period
+		lineageTag: 5c012677-e874-4cd4-b38b-8382b4a4c128
+
+	measure Goodwill =
+			VAR _period = [Balance Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Basic Metrics'[Goodwill Value]), KEEPFILTERS('Basic Metrics'[Period End] = _period)))
+		formatString: $#,##0
+		displayFolder: Latest balance in period
+		lineageTag: 19a891ce-31ca-4c2b-9eed-886fdd8cd351
+
+	measure 'Long-Term Debt' =
+			VAR _period = [Balance Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Basic Metrics'[Long-Term Debt Value]), KEEPFILTERS('Basic Metrics'[Period End] = _period)))
+		formatString: $#,##0
+		displayFolder: Latest balance in period
+		lineageTag: e574446c-5aee-4ff4-bc29-13315ab98364
+
+	measure 'Retained Earnings' =
+			VAR _period = [Balance Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Basic Metrics'[Retained Earnings Value]), KEEPFILTERS('Basic Metrics'[Period End] = _period)))
+		formatString: $#,##0
+		displayFolder: Latest balance in period
+		lineageTag: 735a22e7-167e-4322-a16f-1c3658bf945d
+
+	measure 'Property Plant and Equipment' =
+			VAR _period = [Balance Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Basic Metrics'[Property Plant and Equipment Value]), KEEPFILTERS('Basic Metrics'[Period End] = _period)))
+		formatString: $#,##0
+		displayFolder: Latest balance in period
+		lineageTag: ede54c58-877b-446b-ac26-b604eabcdac6
+
+	measure 'Common Shares Outstanding' =
+			VAR _period = [Balance Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Basic Metrics'[Common Shares Outstanding Value]), KEEPFILTERS('Basic Metrics'[Period End] = _period)))
+		formatString: #,##0
+		displayFolder: Latest balance in period
+		lineageTag: e6e33117-8894-4005-abbb-dbb249f064a2
+
+	/// Distinct assigned quarters in the selection. A partial calendar year is not a full-year total.
+	measure 'Reported Quarters' = DISTINCTCOUNT('Basic Metrics'[Calendar Date])
+		formatString: 0
+		displayFolder: Coverage
+		lineageTag: 04ee38ef-3943-47df-862a-a4b8e3fe6a0b
+
+	/// Representative SEC accession number for the quarterly bulk row.
+	column 'Submission Number'
+		dataType: string
+		lineageTag: 2596dc5d-3200-43e8-9487-d72551383715
+		summarizeBy: none
+		sourceColumn: submission_number
+
+	/// Company relationship key.
+	column CIK
+		dataType: string
+		isHidden
+		isAvailableInMdx: false
+		lineageTag: 0e4270f2-6cff-4fce-a1dd-db9f623752db
+		summarizeBy: none
+		sourceColumn: cik
+
+	/// SEC form associated with the representative revenue fact.
+	column Form
+		dataType: string
+		lineageTag: 7c9236fa-65df-4d84-b752-189e62a5dad7
+		summarizeBy: none
+		sourceColumn: form
+
+	/// Indicates an amended SEC form.
+	column 'Is Amendment'
+		dataType: boolean
+		lineageTag: 827e61d4-62fc-4932-bd82-08630eb5936b
+		summarizeBy: none
+		sourceColumn: is_amendment
+
+	/// Date the representative filing was submitted to the SEC.
+	column 'Filing Date'
+		dataType: dateTime
+		formatString: yyyy-MM-dd
+		lineageTag: 2b7a5679-b78c-47c0-b832-624aa301d1d7
+		summarizeBy: none
+		sourceColumn: filing_date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	/// Actual fiscal period end, retained separately from its assigned calendar date.
+	column 'Period End'
+		dataType: dateTime
+		formatString: yyyy-MM-dd
+		lineageTag: 74afe853-bbd2-4d04-82f9-e99227effe0f
+		summarizeBy: none
+		sourceColumn: period_end
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	/// Calendar quarter end containing period_end minus 15 days. Presentation only, no value reallocation.
+	column 'Calendar Date'
+		dataType: dateTime
+		isHidden
+		formatString: yyyy-MM-dd
+		lineageTag: 698a8844-61dc-4b5f-aeae-c9b50cda7a8d
+		summarizeBy: none
+		sourceColumn: calendar_date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	/// Fiscal year reported or derived for the quarter.
+	column 'Fiscal Year'
+		dataType: int64
+		formatString: 0
+		lineageTag: f572f778-02c5-452f-a47c-8a4990b32643
+		summarizeBy: none
+		sourceColumn: fiscal_year
+
+	/// Fiscal quarter number from 1 through 4.
+	column 'Fiscal Quarter'
+		dataType: int64
+		formatString: 0
+		lineageTag: d76bf6aa-00b9-46c1-a636-0e11a8d0cea3
+		summarizeBy: none
+		sourceColumn: fiscal_quarter
+
+	/// Calendar-anchored quarter number from 1 through 4.
+	column 'Calendar Quarter'
+		dataType: int64
+		formatString: 0
+		lineageTag: 96016015-895b-4884-b040-4be106a1eb87
+		summarizeBy: none
+		sourceColumn: calendar_quarter
+
+	/// Sortable fiscal year-quarter label.
+	column 'Fiscal Period'
+		dataType: string
+		lineageTag: b7c117c2-e14b-49b8-896e-97eecd6c2851
+		summarizeBy: none
+		sourceColumn: fiscal_period
+
+	/// Sortable calendar year-quarter label.
+	column 'Calendar Period'
+		dataType: string
+		lineageTag: 5b17d6d8-749e-434b-8f26-729ee735e3f6
+		summarizeBy: none
+		sourceColumn: calendar_period
+
+	/// Revenue normalized to a discrete quarter.
+	column 'Revenue Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: 32fbed34-3e22-4206-9d15-d94a67c7ece4
+		summarizeBy: sum
+		sourceColumn: revenue
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Net income normalized to a discrete quarter.
+	column 'Net Income Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: 3d5d462a-4f9c-4e15-8224-5fcadda0bab7
+		summarizeBy: sum
+		sourceColumn: net_income
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Operating income normalized to a discrete quarter.
+	column 'Operating Income Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: d4e32959-2535-4f90-9c2c-1d54476cab79
+		summarizeBy: sum
+		sourceColumn: operating_income
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Operating cash flow normalized to a discrete quarter.
+	column 'Operating Cash Flow Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: 9ffd8cda-6b46-46b7-9122-23ad3cb84483
+		summarizeBy: sum
+		sourceColumn: operating_cash_flow
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Cost of revenue normalized to a discrete quarter.
+	column 'Cost of Revenue Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: d2e62ed3-b14f-4a39-8fe6-76763843931d
+		summarizeBy: sum
+		sourceColumn: cost_of_revenue
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Selling, general, and administrative expense for the quarter.
+	column 'SGA Expense Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: abb7a3c8-cd85-4418-bcef-a2e9749ff7e1
+		summarizeBy: sum
+		sourceColumn: sga_expense
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Depreciation and amortization for the quarter.
+	column 'Depreciation and Amortization Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: 4eb1b4ef-d941-4dc5-9b32-e718bd48966c
+		summarizeBy: sum
+		sourceColumn: depreciation_and_amortization
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Capital expenditure for the quarter.
+	column 'Capital Expenditure Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: 122a8d21-8b63-42dc-8b27-c5e1bcbd4997
+		summarizeBy: sum
+		sourceColumn: capex
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Goodwill impairment recognized during the quarter.
+	column 'Goodwill Impairment Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: 05888c84-0666-435f-b96f-f1b48ebc4546
+		summarizeBy: sum
+		sourceColumn: goodwill_impairment
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Total assets at period end.
+	column 'Total Assets Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: 244c71f9-6f52-4a70-ace7-75760b92a2f6
+		summarizeBy: sum
+		sourceColumn: total_assets
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Total liabilities at period end.
+	column 'Total Liabilities Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: 287f0bb1-b900-4bf5-a3f5-1a6c23a18875
+		summarizeBy: sum
+		sourceColumn: total_liabilities
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Stockholders equity at period end.
+	column 'Stockholders Equity Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: 90efae10-be99-4ec3-a328-1f16525f819f
+		summarizeBy: sum
+		sourceColumn: stockholders_equity
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Current assets at period end.
+	column 'Total Current Assets Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: ef00f850-a5d7-4b08-8d62-f405258de6a5
+		summarizeBy: sum
+		sourceColumn: total_current_assets
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Current liabilities at period end.
+	column 'Total Current Liabilities Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: b35389c4-7c82-4ab4-aa8f-c7ec3008cf89
+		summarizeBy: sum
+		sourceColumn: total_current_liabilities
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Accounts receivable at period end.
+	column 'Accounts Receivable Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: 61cd0e81-693d-4774-8717-faa4e7db58b5
+		summarizeBy: sum
+		sourceColumn: accounts_receivable
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Inventory at period end.
+	column 'Inventory Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: 439c35a0-6d87-4e6e-8035-dd97b021efd3
+		summarizeBy: sum
+		sourceColumn: inventory
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Goodwill at period end.
+	column 'Goodwill Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: 2f3a7298-92c9-42b6-a411-febdaa5b990e
+		summarizeBy: sum
+		sourceColumn: goodwill
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Long-term debt at period end.
+	column 'Long-Term Debt Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: b67afc03-0ebd-4275-b416-c7ef6c34c592
+		summarizeBy: sum
+		sourceColumn: long_term_debt
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Retained earnings at period end.
+	column 'Retained Earnings Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: 859410ac-8fda-4e1d-a0ba-8ee82afe1503
+		summarizeBy: sum
+		sourceColumn: retained_earnings
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Property, plant, and equipment at period end.
+	column 'Property Plant and Equipment Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: eb850d9e-1775-4028-a3fe-d5ea0357214f
+		summarizeBy: sum
+		sourceColumn: property_plant_equipment
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Common shares outstanding at period end.
+	column 'Common Shares Outstanding Value'
+		dataType: double
+		isHidden
+		formatString: #,##0
+		lineageTag: e558326d-5bce-4de2-b4f6-97ecdd734c6d
+		summarizeBy: sum
+		sourceColumn: common_shares_outstanding
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Financial-sector gate used by feature calculations.
+	column 'Is Financial'
+		dataType: boolean
+		isHidden
+		lineageTag: a6fae560-5e07-4a7f-8856-ea46f3f4e118
+		summarizeBy: none
+		sourceColumn: is_financial
+
+	/// Utility-sector gate used by feature calculations.
+	column 'Is Utility'
+		dataType: boolean
+		isHidden
+		lineageTag: 3c5633a4-f276-428c-96be-369513ffd8ef
+		summarizeBy: none
+		sourceColumn: is_utility
+
+	/// Physical-goods sector gate used by inventory calculations.
+	column 'Is Physical Goods'
+		dataType: boolean
+		isHidden
+		lineageTag: 52286123-b8f9-4fb9-99e8-262c0b7d5252
+		summarizeBy: none
+		sourceColumn: is_physical_goods
+
+	partition 'Basic Metrics' = m
+		mode: import
+		source =
+				let
+				    Source = Parquet.Document(File.Contents("C:\code\playground\stock_analysis\data\modelled\basics\bulk_company_basics.parquet")),
+				    Typed = Table.TransformColumnTypes(Source, {{"filing_date", type date}, {"period_end", type date}, {"fiscal_year", Int64.Type}}),
+				    Calendar = Table.AddColumn(Typed, "calendar_date", each Date.EndOfQuarter(Date.AddDays([period_end], -15)), type date)
+				in
+				    Calendar
+

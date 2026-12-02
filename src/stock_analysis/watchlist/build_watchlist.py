@@ -1,26 +1,17 @@
 from __future__ import annotations
 
+from datetime import date
+from typing import Any
+
 import polars as pl
 
-# Track A quality signals the placeholder score ranks on. All are "higher is better".
-QUALITY_SCORE_COLUMNS = [
-    "gross_profitability",
-    "fcf_margin",
-    "piotroski_f_score",
-    "roa_ttm",
-    "revenue_acceleration",
-]
+from stock_analysis.watchlist.score_watchlist_strategies import (
+    QUALITY_WEIGHTS,
+    RED_FLAG_COLUMNS,
+    add_strategy_scores,
+)
 
-# Track B red-flag columns surfaced (not scored) so the dashboard can raise them.
-RED_FLAG_COLUMNS = [
-    "sloan_accruals_flag",
-    "cfo_ni_divergence_flag",
-    "dso_trend_flag",
-    "beneish_m_score_flag",
-    "altman_z_score_flag",
-    "goodwill_impairment_flag_3y",
-    "inventory_revenue_divergence_flag",
-]
+QUALITY_SCORE_COLUMNS = list(QUALITY_WEIGHTS)
 
 MARKET_FILTER_COLUMNS = [
     "close",
@@ -38,21 +29,20 @@ MARKET_OUTPUT_COLUMNS = [
     "moving_average_200d",
     "above_moving_average_200d",
     "momentum_12_1_price_return",
+    "source",
+    "adjustment",
+    "technical_adjustment",
+    "market_data_reference_date",
+    "market_data_is_stale",
 ]
 
-_PLACEHOLDER_REASON = "composite_quality_score (placeholder — see watchlist scoring TODO)"
-
-
-def _percentile_rank(column: str) -> pl.Expr:
-    """Cross-sectional percentile rank in (0, 1]; nulls are neutral."""
-    return (pl.col(column).rank() / pl.col(column).count()).fill_null(0.5)
-
-
-def _compute_watchlist_score(latest: pl.DataFrame) -> pl.DataFrame:
-    """Compute the placeholder quality-only composite score."""
-    present = [column for column in QUALITY_SCORE_COLUMNS if column in latest.columns]
-    score = pl.mean_horizontal([_percentile_rank(column) for column in present])
-    return latest.with_columns(score.alias("watchlist_score"))
+_QUALITY_LABELS = {
+    "gross_profitability": "gross profitability",
+    "fcf_margin": "FCF margin",
+    "piotroski_f_score": "Piotroski F-score",
+    "roa_ttm": "ROA TTM",
+    "revenue_acceleration": "revenue acceleration",
+}
 
 
 def _apply_market_filters(
@@ -75,6 +65,43 @@ def _apply_market_filters(
     )
 
 
+def _strategy_date(frame: pl.DataFrame) -> date | None:
+    for column in ("trade_date", "filing_date"):
+        if column in frame.columns:
+            value = frame[column].drop_nulls().max()
+            if value is not None:
+                if not isinstance(value, date):
+                    raise ValueError(f"{column} must contain dates")
+                return value
+    return None
+
+
+def _score_reason(row: dict[str, Any]) -> str:
+    if row["strategy"] == "qvm":
+        return (
+            f"QVM: quality {row['quality_score']:.1%}, "
+            f"FCF yield {row['value_score']:.1%}, "
+            f"12-1 momentum {row['momentum_score']:.1%}"
+        )
+
+    ranked_signals = sorted(
+        (
+            (
+                QUALITY_WEIGHTS[column] * float(row[f"{column}_percentile"]),
+                _QUALITY_LABELS[column],
+                float(row[f"{column}_percentile"]),
+            )
+            for column in QUALITY_SCORE_COLUMNS
+            if row.get(column) is not None
+        ),
+        key=lambda item: (-item[0], item[1]),
+    )
+    leaders = ", ".join(
+        f"{label} {percentile:.1%}" for _, label, percentile in ranked_signals[:3]
+    )
+    return f"Quality: {leaders}"
+
+
 def build_watchlist(
     quality_features: pl.DataFrame,
     red_flags: pl.DataFrame,
@@ -86,12 +113,10 @@ def build_watchlist(
     minimum_market_cap: float = 300_000_000.0,
     minimum_median_dollar_volume: float = 1_000_000.0,
 ) -> pl.DataFrame:
-    """Select the top companies from the star-schema fact tables.
+    """Publish the top eligible, non-vetoed names for each fixed strategy."""
+    if top_n <= 0:
+        raise ValueError("top_n must be positive")
 
-    Quality and red-flag facts are required. ``top_n`` remains the fourth positional
-    argument for compatibility. When the optional current market snapshot is supplied,
-    the latest rows must pass the price, market-cap, and liquidity floors before ranking.
-    """
     latest = (
         quality_features.sort(["cik", "period_end"])
         .unique(subset=["cik"], keep="last", maintain_order=True)
@@ -108,51 +133,56 @@ def build_watchlist(
         "sector",
         pl.col("tickers").str.split("|").list.first().alias("company_ticker"),
     ).unique(subset=["cik"], keep="first")
-    latest = latest.join(dimension, on="cik", how="left")
     latest = _apply_market_filters(
-        latest,
+        latest.join(dimension, on="cik", how="left"),
         minimum_price=minimum_price,
         minimum_market_cap=minimum_market_cap,
         minimum_median_dollar_volume=minimum_median_dollar_volume,
     )
-
-    scored = _compute_watchlist_score(latest).with_columns(
-        pl.col("watchlist_score")
-        .rank(method="ordinal", descending=True)
-        .cast(pl.Int64)
-        .alias("score_rank")
+    strategy_date = _strategy_date(latest)
+    scored = (
+        add_strategy_scores(latest.with_columns(pl.lit(strategy_date).alias("strategy_date")))
+        .filter(pl.col("strategy_eligible") & ~pl.col("forensic_veto"))
+        .sort(
+            ["strategy", "watchlist_score", "cik"],
+            descending=[False, True, False],
+        )
+        .with_columns(pl.col("cik").cum_count().over("strategy").alias("score_rank"))
+        .filter(pl.col("score_rank") <= top_n)
     )
-    active_flags = pl.concat_list(
-        [
-            pl.when(pl.col(flag).fill_null(False))
-            .then(pl.lit(flag))
-            .otherwise(pl.lit(None, dtype=pl.Utf8))
-            for flag in RED_FLAG_COLUMNS
-            if flag in scored.columns
-        ]
-    ).list.drop_nulls()
-
+    reason_columns = [
+        "strategy",
+        "quality_score",
+        "value_score",
+        "momentum_score",
+        *QUALITY_SCORE_COLUMNS,
+        *[f"{column}_percentile" for column in QUALITY_SCORE_COLUMNS],
+    ]
     selected = (
-        scored.filter(pl.col("score_rank") <= top_n)
-        .with_columns(
-            pl.lit(_PLACEHOLDER_REASON).alias("reason"),
-            active_flags.list.join(", ").alias("red_flags"),
-            active_flags.list.len().alias("red_flag_count"),
+        scored.with_columns(
+            pl.struct(reason_columns)
+            .map_elements(_score_reason, return_dtype=pl.String)
+            .alias("reason")
         )
         .rename({"period_end": "asof_period_end", "filing_date": "event_date"})
-        .sort("score_rank")
+        .sort(["strategy", "score_rank"])
     )
-
     return selected.select(
+        "strategy",
         "cik",
         "company_ticker",
         "company_name",
         "sector",
+        "strategy_date",
         "watchlist_score",
         "score_rank",
+        "quality_score",
+        "value_score",
+        "momentum_score",
         "reason",
         "red_flags",
         "red_flag_count",
+        "forensic_veto",
         *[column for column in QUALITY_SCORE_COLUMNS if column in selected.columns],
         *[column for column in MARKET_OUTPUT_COLUMNS if column in selected.columns],
         "asof_period_end",

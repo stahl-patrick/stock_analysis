@@ -11,18 +11,22 @@ flags only. **No company descriptions** (name/ticker/sector/SIC live on the
 
 | Attribute | Description |
 |---|---|
-| `submission_number` | Accession number; unique key for the filing. |
+| `submission_number` | Accession number. In the bulk pipeline this is the accession of the row's *revenue* fact — representative provenance, not a key (the grain is `cik` × `period_end`). |
 | `cik` | Zero-padded 10-digit SEC CIK. Join key to the [companies dimension](companies.md). |
 | `form` | `10-K`, `10-K/A`, `10-Q`, or `10-Q/A`. |
 | `is_amendment` | True if `form` ends in `/A`. |
 | `filing_date` | Date the submission was filed with the SEC. |
-| `period_of_report` / `period_end` | Fiscal period end date the filing covers. |
-| `fiscal_year` | Fiscal year as tagged (or derived) by the filer. |
-| `fiscal_quarter` | `1`–`4`; `FY` (10-K) is mapped to `4`. |
+| `period_end` | Fiscal period end date the filing covers. |
+| `fiscal_year` | Fiscal year **derived from `period_end`**, not read from the filer's tags. |
+| `fiscal_quarter` | `1`–`4`, derived alongside `fiscal_year`. |
 | `calendar_quarter` | Calendar quarter (1–4) the period actually covers, anchored 15 days back from `period_end` so companies with different fiscal calendars are comparable. |
 | `fiscal_period` | `{fiscal_year}{fiscal_quarter:02d}` label, e.g. `202601`, for chart axes. |
 | `calendar_period` | Same label built from the calendar-anchored year/quarter. |
-| `has_xbrl_financials` | Whether XBRL financials were found for this filing. |
+
+Both pipelines derive `fiscal_year`/`fiscal_quarter` through the same shared
+[derive_fiscal_coordinates()](../../src/stock_analysis/basics/fiscal_coordinates.py) rule — see
+[building-blocks.md](building-blocks.md#fiscal-coordinates) for why filer-supplied fiscal tags
+are not trusted.
 
 ## Flow (period-sum) metrics
 
@@ -54,7 +58,7 @@ the dimension. A `cik` with no match (or null/invalid SIC) keeps its row with al
 
 | Attribute | Notes |
 |---|---|
-| `is_financial` | SIC 6000–6999. Financials are **excluded** from the Altman Z-score (their balance-sheet structure breaks its assumptions). |
+| `is_financial` | SIC 6000–6999. Excludes financials from Altman Z, Sloan accruals, CFO/NI divergence, DSO trend, and Beneish. |
 | `is_utility` | SIC 4900–4999. Marker for treating regulated leverage/capex separately. |
 | `is_physical_goods` | SIC 2000–3999 or 5000–5999 (manufacturing/wholesale/retail). Gates the inventory-vs-revenue divergence feature. |
 
@@ -78,6 +82,13 @@ concept names to company-specific XBRL tags:
 
 ## Not carried into `basics`
 
-Extraction-process-only columns (`accession_number`, `extracted_at`,
-`extraction_errors_json`) exist on the raw per-submission parquet files under
-`data/parsed_submissions/` but are dropped when building `basics`.
+Extraction-process-only columns exist on the raw per-submission parquet files under
+`data/parsed_submissions/` but are dropped when building `basics`:
+
+| Column | Why it is dropped |
+|---|---|
+| `accession_number`, `extracted_at`, `extraction_errors_json` | Extraction provenance, not part of the data model. |
+| `company_name`, `company_ticker` | Company descriptions; they live on the [companies dimension](companies.md). |
+| `period_of_report` | A string copy of `period_end` — identical on every row. |
+| `has_xbrl_financials` | Always true by construction: a filing with no XBRL yields no facts and never reaches `basics`. |
+| `fiscal_year_end_month`, `fiscal_year_end_day` | Inputs to the fiscal-coordinate derivation, not outputs. |

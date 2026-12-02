@@ -13,10 +13,13 @@ The two flows use different data sources and different quarterization code, but 
 at the `basics` schema: both produce a `basics` frame with identical columns, which both
 feed into the same `src/stock_analysis/features/` functions.
 
-A third supporting flow ingests the latest Stooq US daily bulk archive, computes rolling market
-features, maps Stooq securities to SEC companies, and aligns the latest available trading row to
-each filing date. See [market-data.md](data-models/market-data.md). The latest-only archive is for
-current screening and retrospective exploration, not point-in-time backtesting.
+A third supporting flow ingests the local Stooq US daily bulk archive with optional Alpaca
+acquisition (disabled by default), maps securities while retaining all source observations,
+and computes rolling features within each ticker/provider/adjustment series in one canonical
+daily table. Consumers explicitly select one provider and basis, then primary company rows,
+and align the latest available trading row to each filing date. See
+[market-data.md](data-models/market-data.md). The latest-only archive supports current screening
+and explicitly bias-limited retrospective strategy comparison, not point-in-time claims.
 
 ```mermaid
 flowchart TD
@@ -62,6 +65,16 @@ split `data/modelled/{quality_features,red_flags}/bulk_features.parquet`. This m
 split across notebooks, just combined into one notebook since the bulk basics/feature steps
 have no per-filing decisions to make.
 
+Bulk extraction accepts `workers` (default `1`, serial). The notebook exposes
+`extraction_workers = 4` in its extraction parameter cell. With more than one worker,
+spawned processes independently read and quarterize company JSON files; the parent
+aggregates diagnostics and writes the existing single parquet in source-file order.
+No network requests occur in these workers. Outputs, schema, and downstream readers
+are unchanged; partitioned output is not required to parallelize extraction.
+Increase workers conservatively: process startup, memory, and disk throughput can
+limit gains. A local 200-file sample measured 3.26 seconds serial versus 2.94 seconds
+with four workers (1.11x); full-snapshot speedup has not been measured.
+
 Two caveats:
 
 - A bulk basics row's `submission_number`/`form`/`filing_date`/`is_amendment` are taken from
@@ -82,6 +95,73 @@ Two caveats:
 | 2. Basics parser | Extract one `CompanyFacts` record per submission via standardized XBRL concept mapping (with fallback calculations), save one parquet per submission, then combine + normalize all of them into one `basics` frame. | [extract_company_facts()](../src/stock_analysis/sec_filings/extract_company_facts.py), [save_company_facts_parquet()](../src/stock_analysis/persistence/save_company_facts_parquet.py) → [basics_modelling.ipynb](../notebooks/basics_modelling.ipynb) | [basics_modelling.ipynb](../notebooks/basics_modelling.ipynb) |
 | 3. Feature modelling | Load `basics`, apply feature functions (`DataFrame in -> DataFrame out`), drop rows with incomplete rolling history, persist. | [src/stock_analysis/features/](../src/stock_analysis/features/) | [feature_modelling.ipynb](../notebooks/feature_modelling.ipynb) |
 
+## Notebook run order
+
+Use the `stock-analysis` conda kernel and check each notebook's parameter cell before
+running. SEC notebooks load `SEC_IDENTITY` from the process environment or the repository's
+ignored `.env` file (the environment takes precedence). Add `SEC_IDENTITY="Your Name you@example.com"`
+with your own contact details to `.env` (see [`.env.example`](../.env.example)); do not overwrite
+an existing `.env`. If needed, install the notebook dependency with
+`conda install -n stock-analysis -c conda-forge python-dotenv`.
+Complete each producing step successfully before starting its consumers;
+existing parquet files and saved notebook outputs can belong to an older run.
+
+### Bulk refresh track
+
+1. In [refresh_bulk_company_facts.ipynb](../notebooks/refresh_bulk_company_facts.ipynb),
+  run setup and the `download_edgar_data()` step to refresh the SEC snapshot. Pause
+  before basics extraction. If the snapshot has already been refreshed, skip the download.
+2. Run [full_company_info.ipynb](../notebooks/full_company_info.ipynb) to rebuild
+  `data/modelled/companies/companies.parquet` from the refreshed local submissions.
+  Keep `refresh_submissions=False` when reusing the bulk download.
+3. Resume [refresh_bulk_company_facts.ipynb](../notebooks/refresh_bulk_company_facts.ipynb):
+  extract bulk basics, then compute and persist quality features and red flags. Run
+  setup again if the kernel was restarted, but do not repeat the download unnecessarily.
+4. Run [refresh_stooq_market_data.ipynb](../notebooks/refresh_stooq_market_data.ipynb)
+  to rebuild daily prices and quarterly/latest market outputs using the refreshed
+  company dimension and bulk fundamentals. Supply the local Stooq archive first;
+  this notebook does not download or replace it.
+5. Run [build_watchlist.ipynb](../notebooks/build_watchlist.ipynb) to regenerate the
+  Quality/QVM watchlists from bulk quality features, red flags, and market outputs.
+6. Run [refresh_ownership.ipynb](../notebooks/refresh_ownership.ipynb) if ownership
+  monitoring is needed for the newly generated watchlist.
+7. Refresh Power BI after the required modelled outputs are complete. Optionally run
+  [backtest_watchlist.ipynb](../notebooks/backtest_watchlist.ipynb) after step 4 for
+  retrospective strategy evaluation; it is not a prerequisite for the live watchlist.
+
+Do not run [basics_modelling.ipynb](../notebooks/basics_modelling.ipynb) or
+[feature_modelling.ipynb](../notebooks/feature_modelling.ipynb) to model the bulk snapshot:
+the bulk notebook already performs those transformations and writes separate bulk files.
+
+### Newest-submission track
+
+1. Ensure the company dimension exists and covers the selected companies. Run
+  [full_company_info.ipynb](../notebooks/full_company_info.ipynb) if it needs rebuilding;
+  otherwise reuse it.
+2. Before selecting the latest filings, configure Edgar storage and refresh each target
+  CIK with [refresh_submission_index(cik, local_storage_path)](../src/stock_analysis/sec_filings/refresh_submission_index.py),
+  unless the local index is already current from a bulk refresh. Create new `Company`
+  objects after refreshing rather than reusing previously loaded ones.
+3. Run [latest_company_facts.ipynb](../notebooks/latest_company_facts.ipynb) for the
+  selected ticker to extract and save the latest submissions under
+  `data/parsed_submissions/`. The notebook currently calls `get_submissions(latest=True)`
+  but does **not** refresh the submission index itself; step 2 is a separate prerequisite.
+4. Run [basics_modelling.ipynb](../notebooks/basics_modelling.ipynb) to rebuild
+  `data/modelled/basics/basics.parquet` from all saved per-submission files.
+5. Run [feature_modelling.ipynb](../notebooks/feature_modelling.ipynb) to write
+  `data/modelled/quality_features/features.parquet` and
+  `data/modelled/red_flags/features.parquet`.
+
+For a new company, first seed sufficient per-submission history with
+[historical_company_facts.ipynb](../notebooks/historical_company_facts.ipynb), then run
+steps 4 and 5. A latest filing alone is not enough for quarter normalization and rolling
+metrics; feature modelling drops rows with incomplete rolling history.
+
+This track does not update the bulk files. The market-refresh, watchlist, and backtest
+notebooks currently consume **bulk** fundamentals, not these per-submission outputs.
+Running them after step 5 therefore does not incorporate the newly extracted filings
+into the screening pipeline. The two tracks remain separate; there is no automatic union.
+
 ## Data folders
 
 | Path | Contents |
@@ -92,14 +172,19 @@ Two caveats:
 | `data/modelled/basics/{basics,bulk_company_basics}.parquet` | **Slim `basics` fact** (`cik` × `period_end`): raw facts + period metadata + sector gate flags. No descriptions. Written by `basics_modelling.ipynb` / bulk. |
 | `data/modelled/quality_features/{features,bulk_features}.parquet` | **Track A** quality KPIs (`cik` × `period_end`). Written by `feature_modelling.ipynb` / bulk via `split_feature_tables()`. |
 | `data/modelled/red_flags/{features,bulk_features}.parquet` | **Track B** red-flag metrics + flags (`cik` × `period_end`). Same writers. |
-| `data/modelled/watchlist/watchlist.parquet` | Monitoring watchlist screened from `bulk_features` by a placeholder composite score. Written by `build_watchlist.ipynb`. See [data-models/watchlist.md](data-models/watchlist.md). |
-| `data/modelled/insider_transactions/insider_transactions.parquet` | Form 4 insider transactions for watchlist companies. Written by `refresh_ownership.ipynb`. See [data-models/ownership.md](data-models/ownership.md). |
-| `data/modelled/beneficial_owners/beneficial_owners.parquet` | Schedule 13D/13G >5% holders for watchlist companies. Written by `refresh_ownership.ipynb`. See [data-models/ownership.md](data-models/ownership.md). |
-| `data/raw/stooq/d_us_txt.zip` | Latest operator-supplied or directly downloaded Stooq US daily bulk archive. Gitignored and replaced atomically after validation. |
-| `data/modelled/market_data/daily_prices.parquet` | Normalized Stooq daily OHLCV for US stocks and ETFs. |
-| `data/modelled/market_data/daily_market_features.parquet` | Daily prices plus dollar volume, 63-session median liquidity, MA200, and 12-minus-1 price momentum. |
+| `data/modelled/watchlist/watchlist.parquet` | Quality and QVM live watchlists at `(strategy, cik)` grain, with Track B vetoes. Written by `build_watchlist.ipynb`. |
+| `data/modelled/insider_transactions/insider_transactions.parquet` | Form 4 insider transactions for watchlist companies. Written by `refresh_ownership.ipynb` or `scripts/refresh_watchlist.py`. See [data-models/ownership.md](data-models/ownership.md). |
+| `data/modelled/beneficial_owners/beneficial_owners.parquet` | Schedule 13D/13G >5% holders for watchlist companies. Written by `refresh_ownership.ipynb` or `scripts/refresh_watchlist.py`. See [data-models/ownership.md](data-models/ownership.md). |
+| `data/modelled/filing_events/filing_events.parquet` | Tracked `NT 10-K/Q` late filings and `8-K` corporate/forensic events (`4.01`, `4.02`, `5.02`, `2.02`) for watchlist companies. Written by `scripts/refresh_watchlist.py`. |
+| `data/modelled/run_status.json` | Structured summary of the latest scheduled home-lab run (`scripts/run_schedule.py`): status, durations, watchlist diff, and recent forensic events. See [homelab-schedule.md](homelab-schedule.md). |
+| `data/raw/stooq/d_us_txt.zip` | Latest manually downloaded Stooq US daily bulk archive; gitignored. The notebook reads but does not replace the archive. |
+| `data/raw/alpaca_sip/<snapshot>/` | Validated historical SIP raw/all batches. Model refresh reads the latest snapshot; it does not fetch new SIP bars. |
+| `data/modelled/market_data/daily_prices.parquet` | Canonical daily OHLCV plus mapping and rolling liquidity/MA200/momentum; key `(ticker, trade_date, source, adjustment)`, typed dates, nullable adjustment bool, retained ETFs/unmapped/secondary stocks. Atomically published by the refresh notebook. |
+| `data/modelled/market_data/selected_company_prices.parquet` | Primary-company price history selected from SIP raw and older Stooq observations, with source-specific technical indicators. Power BI reads this file. |
 | `data/modelled/market_features/bulk_features.parquet` | **Market fact** (`cik` × `period_end`): filing-date-aligned price, market cap, FCF yield, liquidity, MA200, and momentum. |
-| `data/modelled/market_features/latest.parquet` | **Current market snapshot** (`cik`): latest Stooq price/signals combined with latest reported shares and FCF for watchlist filters. |
+| `data/modelled/market_features/latest.parquet` | **Current market snapshot** (`cik`): latest explicitly selected price/signals combined with latest reported shares and FCF for watchlist filters; retains source/basis provenance. |
+| `data/modelled/backtest/{strategy_scores,portfolio_returns,evaluation}.parquet` | Quarterly score panel, portfolio diagnostics, and aggregated Quality/QVM evaluation. Every row carries explicit bias-control flags. |
+| `data/modelled/backtest/runs/20260913-exclude-affected-symbols/` | Run-only prices excluding all history/provider variants of the 49 affected symbols plus approved orphaned secondary series DDT/TWOD; manifest freezes reasons, counts, and input paths; `validation.json` checks these exact inputs. Canonical data remains untouched. Later run consumers must use this manifest, not cached outputs from the full universe. |
 | `temp/bulk_company_basics_concepts.parquet` | XBRL concept inventory (taxonomy/concept/label + company/fact counts) discovered while parsing the bulk snapshot. Diagnostic, not part of the `basics` data model — kept out of `data/modelled/` on purpose. |
 | `temp/bulk_company_basics_summary.json` | Run summary for the bulk parser: files seen, companies written/skipped, skip reasons. Same diagnostic-only treatment. |
 
@@ -113,19 +198,84 @@ Two caveats:
 | [basics_modelling.ipynb](../notebooks/basics_modelling.ipynb) | Per submission, step 2 | Combine all per-submission parquet files, normalize flow metrics to discrete quarters, add time-intelligence columns, write `basics.parquet`. |
 | [feature_modelling.ipynb](../notebooks/feature_modelling.ipynb) | Per submission, step 3 | Load `basics.parquet`, apply the `src/stock_analysis/features/` functions, drop incomplete rows, write `features.parquet`. |
 | [full_company_info.ipynb](../notebooks/full_company_info.ipynb) | Supporting/reference | Build the company dimension dataset (`data/modelled/companies/companies.parquet`) from the SEC bulk submissions archive. Feeds `add_company_sector` in both facts pipelines. |
-| [build_watchlist.ipynb](../notebooks/build_watchlist.ipynb) | Screen → watchlist | Screen `bulk_features` into `data/modelled/watchlist/watchlist.parquet` via `build_watchlist()`. |
+| [build_watchlist.ipynb](../notebooks/build_watchlist.ipynb) | Screen → watchlist | Publish fixed Quality and QVM top-100 lists after market floors and forensic vetoes. |
 | [refresh_ownership.ipynb](../notebooks/refresh_ownership.ipynb) | Watchlist → ownership | For the watchlist companies, refresh indexes and extract Form 4 insider transactions + 13D/13G beneficial owners into `data/modelled/`. |
-| [refresh_stooq_market_data.ipynb](../notebooks/refresh_stooq_market_data.ipynb) | Stooq market data | Validate/acquire the latest bulk ZIP, extract daily prices, calculate rolling market features, map stocks to SEC companies, and enrich bulk filing features. |
+| [refresh_stooq_market_data.ipynb](../notebooks/refresh_stooq_market_data.ipynb) | Daily market data | Rebuild canonical observations, then select preferred SIP/Stooq prices and write quarterly/latest market outputs. SIP snapshots are acquired separately. |
+| [backtest_watchlist.ipynb](../notebooks/backtest_watchlist.ipynb) | Strategy research | Read canonical daily prices, explicitly select legacy `stooq`/`unknown` as LIMITED retrospective input, filter primary companies, and compare frozen Quality/QVM definitions with ticker IVV on the same basis. |
 | [exploratory_analysis.ipynb](../notebooks/exploratory_analysis.ipynb) | Ad hoc | Scratch notebook for exploring whatever is currently under `data/modelled/`. |
+
+## Daily-price migration boundary
+
+Active consumers no longer read or write `company_daily_prices.parquet` or
+`daily_market_features.parquet`; company projections and daily features are now in-memory views
+of canonical daily prices. Quarterly market facts and latest snapshots remain separate because
+their grains and purposes differ. The compatibility company-selection function remains for
+the canonical builder's retrospective ranking policy.
+
+Code changes do not migrate or delete existing real parquet files. Before running the updated
+notebooks on legacy local data:
+
+1. Back up the current canonical file and inventory all legacy daily sources outside active
+  dataset folders. Preserve the raw archive and existing alternate-provider observations.
+2. Normalize **only proven Stooq rows** with `normalize_stooq_daily_bars`, assigning
+  `adjustment="unknown"` and null `is_adjusted` unless independent evidence supports another
+  basis. Preserve known Alpaca raw/all metadata. Do not infer raw Stooq from old false flags.
+3. Restore missing security metadata from the legacy native daily table or local archive.
+  Resolve duplicate observation identities explicitly; never deduplicate on ticker/date or
+  CIK/date across providers/bases, and do not use a company-only table as full source history.
+4. Run `build_daily_prices(bars, companies, securities=None)` then
+  `add_daily_market_features(...)` into a staging parquet under workspace `temp/`, without network
+  acquisition. Validate Date dtype, full observation-key uniqueness, row counts per source/basis,
+  ETF/unmapped/secondary retention, and exact OHLCV reconciliation against each source input.
+5. Validate `select_daily_price_series(staged, "stooq", "unknown")` followed by
+  `filter_company_daily_prices(...)`, then atomically replace the canonical file. Rebuild
+  quarterly/latest outputs with the refreshed notebook and refresh Power BI locally.
+6. Only after all readers and reconciliation pass, archive redundant old daily outputs outside
+  active dataset folders. The implementation does not delete these files automatically.
+
+The default Stooq/unknown basis is LIMITED retrospective research, not verified raw or total
+returns. Unknown classification stays UNKNOWN; primary ranking uses current ticker metadata
+and full-history liquidity. Offline tests cover source schema and report references, not
+Power BI M/DAX execution; a Desktop refresh is a separate runtime acceptance check.
+
+`migrate_daily_prices` uses Polars lazy scans, joins, and a single Parquet sink, without
+manual daily-row batch or partition loops. It validates the persisted table against source
+prices, legacy features, and the primary-company projection with null-safe bidirectional joins
+before publishing any output. Quarterly/latest tables are rebuilt through table operations
+in the same migration. It stores staged output and temporary manifests under
+`temp/market_data_migration/<run-id>/` on the target filesystem. Successful runs remove their
+scratch directory; blocked runs retain it for diagnosis. Recovery backups, retired legacy
+files, and the durable run manifest remain under `data/raw/market_data_migration/<run-id>/`.
+Temporary scripts, diagnostics, and test logs also belong under the workspace `temp/` folder.
 
 ## Screening funnel
 
 Beyond the two facts pipelines, a **funnel** turns the broad bulk panel into a small monitored
-set: `bulk_features` (all traded companies) → **`build_watchlist`** (rank by a placeholder
-quality score, surface red flags) → **`watchlist`** (top companies, with reason + event date)
+set: `bulk_features` (all traded companies) → **`build_watchlist`** (fixed Quality/QVM scores,
+hard Track B veto) → **`watchlist`** (top companies per strategy, with reason + event date)
 → **`refresh_ownership`** (Form 4 insiders + 13D/13G holders for those names, in company
 context). The bulk panel is the research/screen surface; the watchlist + ownership models are
 the "live" monitoring layer, and both feed the dashboard.
+
+## Power BI semantic model
+
+`powerbi/stock_analysis.SemanticModel` exposes exactly five tables: **Date**, **Company**,
+**Basic Metrics**, **Features**, and **Stock Quotations**. This is a presentation-only selection:
+all modelled parquet outputs, ownership models, watchlists, red flags, and market-feature
+pipelines remain intact.
+
+Company and Date filter the three facts through single-direction relationships. Basic Metrics
+and Features use the quarter-end date assigned from `period_end - 15 days`; Stock Quotations
+uses its real `trade_date`. An inactive Date-to-filing-date relationship is activated only by the
+daily filing-marker measure. No fact-to-fact relationship mixes daily and quarterly grains.
+
+The report has two pages: a **Growth trends** page (four quarterly line charts, one series per
+selected company, on a shared `Year Quarter` axis) and a **Quality comparison** table (one row
+per selected company, all seventeen quality measures). A single `Is Listed` flag and an
+`Exchanges` listing-combination selector operate on Company
+without multiplying rows for multiple listings. Features imports only the existing quality-feature output, not red flags or
+market-derived features. See [data-models/semantic-model.md](data-models/semantic-model.md) for
+calendar, aggregation, filing-price, and report-interaction semantics.
 
 ## Design decisions (captured for the future)
 

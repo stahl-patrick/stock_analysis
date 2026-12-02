@@ -6,18 +6,18 @@ import polars as pl
 def align_market_features_to_fundamentals(
     fundamentals: pl.DataFrame,
     daily_market_features: pl.DataFrame,
+    *,
+    allow_mixed_series: bool = False,
 ) -> pl.DataFrame:
     """As-of join market features to filing rows and calculate market cap/FCF yield."""
     fundamental_required = {
         "cik",
-        "company_ticker",
         "filing_date",
         "period_end",
         "common_shares_outstanding",
     }
     market_required = {
         "cik",
-        "company_ticker",
         "trade_date",
         "close",
         "median_dollar_volume_63d",
@@ -36,24 +36,29 @@ def align_market_features_to_fundamentals(
             f"daily_market_features is missing required columns: {sorted(missing_market)}"
         )
 
+    for column in ("source", "adjustment"):
+        if not allow_mixed_series and column in daily_market_features.columns and (
+            daily_market_features[column].null_count() or daily_market_features[column].n_unique() > 1
+        ):
+            raise ValueError("select one source and adjustment basis before aligning prices")
     market_columns = [
         "cik",
-        "company_ticker",
         "trade_date",
         "close",
         "median_dollar_volume_63d",
         "moving_average_200d",
         "above_moving_average_200d",
         "momentum_12_1_price_return",
+        *[column for column in ("ticker", "source", "adjustment", "technical_adjustment") if column in daily_market_features.columns],
     ]
-    market = daily_market_features.select(market_columns).sort(
-        ["cik", "company_ticker", "trade_date"]
-    )
-    aligned = fundamentals.sort(["cik", "company_ticker", "filing_date"]).join_asof(
+    market = daily_market_features.select(market_columns).sort(["cik", "trade_date"])
+    if market.select(pl.struct("cik", "trade_date").is_duplicated().any()).item():
+        raise ValueError("daily_market_features must contain one row per (cik, trade_date)")
+    aligned = fundamentals.sort(["cik", "filing_date"]).join_asof(
         market,
         left_on="filing_date",
         right_on="trade_date",
-        by=["cik", "company_ticker"],
+        by="cik",
         strategy="backward",
         check_sortedness=False,
     )

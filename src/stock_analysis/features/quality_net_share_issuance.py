@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import polars as pl
 
+from stock_analysis.features.safe_ratio import safe_ratio
+
 
 def add_net_share_issuance(basics: pl.DataFrame) -> pl.DataFrame:
     """Add `net_share_issuance`: negative of YoY growth in shares outstanding.
@@ -15,8 +17,8 @@ def add_net_share_issuance(basics: pl.DataFrame) -> pl.DataFrame:
     Requires `basics` to have `common_shares_outstanding`.
     """
     shares_growth = (
-        pl.col("common_shares_outstanding")
-        / pl.col("common_shares_outstanding").shift(4).over("cik")
+        safe_ratio(pl.col("common_shares_outstanding"),
+               pl.col("common_shares_outstanding").shift(4).over("cik"))
         - 1
     )
     return basics.with_columns((-shares_growth).alias("net_share_issuance"))

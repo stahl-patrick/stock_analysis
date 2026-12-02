@@ -7,6 +7,10 @@ src/*.egg-info/
 data/
 temp/
 
+.env
+.env.*
+!.env.example
+
 # Claude Code local settings (machine-specific)
 .claude/settings.local.json
 

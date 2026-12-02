@@ -8,6 +8,10 @@
 		}
 	],
 	"settings": {
-		"python.defaultInterpreterPath": "${workspaceFolder:stock_analysis}/.venv/bin/python"
+		"python.defaultInterpreterPath": "${workspaceFolder:stock_analysis}/.venv/bin/python",
+		"workbench.editorAssociations": {
+			"*.copilotmd": "vscode.markdown.preview.editor",
+			"file:/**/*.parquet": "jupyter-data-wrangler"
+		}
 	}
 }

@@ -29,13 +29,27 @@ call: `basics` in, TTM/trend/rule_of_40 + every Track A/B feature below out, in 
   not a dropped row.
 - Each feature file is named `quality_<name>.py` (Track A) or `red_flag_<name>.py` (Track B),
   one function per file.
-- The two sector-gated red-flag functions (Altman Z, inventory divergence) require the
-  `is_financial` / `is_physical_goods` columns from
+- Altman Z, Sloan accruals, CFO/NI divergence, DSO trend, and Beneish return null
+  metrics and flags for financial companies. Inventory divergence is limited to
+  physical-goods companies. These features require the `is_financial` or `is_physical_goods` columns from
   [add_company_sector()](../../src/stock_analysis/basics/add_company_sector.py). Both
   pipelines run that enrichment as the last basics-assembly step, so `basics` carries the
   columns before `add_all_features` is called (see [basics.md](basics.md#sector-gate-flags)).
 
 ## Core derived metrics
+
+All financial divisions use `safe_ratio`: missing/nonfinite operands, zero denominators,
+and nonfinite quotients produce `null`. Finite signed ratios are retained; negative profits
+are not treated as invalid. Guards apply before shifts, rolling statistics, composite scores,
+and threshold comparisons, so undefined observations cannot propagate infinity/NaN or earn
+Piotroski points. Rolling windows still require their full count of valid observations.
+Existing flag conventions remain: missing evidence is `False`/not met, while sector-excluded
+flags remain null. A false flag is not proof of adequate data coverage.
+
+This rule applies to TTM revenue growth, rule of 40, gross profitability, FCF margins,
+share issuance, ROA, revenue acceleration, Piotroski ratios, Sloan accruals, DSO, every
+Beneish component, Altman ratios, goodwill concentration, and inventory growth. Undefined
+metrics remain visible as missing inputs, not zero-valued neutral signals.
 
 | Column(s) | Calculation | Added by |
 |---|---|---|
@@ -91,6 +105,27 @@ separate `market_features` fact described in [market-data.md](market-data.md). J
 adjusted Stooq archive is retained.
 
 ## Tests
+
+### Local repair evidence
+
+On 2026-09-13 both bulk feature tables were recomputed from unchanged basics using
+null-safe ratios and published after persisted comparisons. Each retained its existing
+91,396 company/period keys, schema, and filing provenance. No rows were dropped during
+this repair, including rows whose previously nonfinite core metrics became null.
+TTM aggregates and FCF amounts remained exactly unchanged, so the existing market-cap
+and FCF-yield outputs did not require recalculation.
+
+The rebuilt tables contain zero nonfinite numeric values. Quality changed on 1,455 rows
+and red flags on 417 rows. Corrections include 92 Piotroski scores losing an unsupported
+point and 42 gated acceleration values becoming null because their margin gate was
+undefined. Finite ROA-volatility differences were at most 3.5e-12 from floating-point
+rounding. Original tables and the comparison manifest are retained under
+`data/raw/feature_repair/20260913-finite-ratios/`; detailed row differences are under
+workspace `temp/finite-feature-rebuild/`. Future notebook completeness filtering remains
+controlled by `REQUIRED_TTM_COLUMNS`; this repair does not change that policy.
+
+All 32 feature, time-intelligence, and sector regression tests passed after the change.
+This does not certify the independent market-price inputs for backtesting.
 
 [tests/test_quality_and_red_flag_features.py](../../tests/test_quality_and_red_flag_features.py)
 covers all 13 Track A/B functions against an independently-computed (plain-Python, not polars)

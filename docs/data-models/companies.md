@@ -20,7 +20,7 @@ Output: `data/modelled/companies/companies.parquet`.
 | `exchanges` | Pipe-delimited listing exchanges. |
 | `sic`, `sic_description` | SEC Standard Industrial Classification code + label. |
 | `sector` | Coarse SIC-division bucket (see [basics.md](basics.md) / building-blocks for the mapping). |
-| `is_financial`, `is_utility`, `is_physical_goods` | Sector gate flags derived from `sic`. Financials are excluded from the Altman Z-score; physical-goods gate the inventory-divergence feature; utilities are marked for separate leverage/capex treatment. |
+| `is_financial`, `is_utility`, `is_physical_goods` | Sector gate flags derived from `sic`. Financials are excluded from Altman Z, Sloan accruals, CFO/NI divergence, DSO trend, and Beneish; physical-goods gate inventory divergence; utilities are marked for separate leverage/capex treatment. |
 | `state_of_incorporation`(`_description`), `fiscal_year_end`, `entity_type`, `ein` | Additional filed attributes. |
 
 > **Coverage.** ~687k rows including many non-filing shells with no SIC (`sector = "unknown"`).

@@ -102,3 +102,17 @@ def test_open_market_purchase_flag_matches_code_p():
 
 def test_empty_transactions_returns_empty_list():
     assert extract_insider_transactions(_filing_with([])) == []
+
+
+def test_unparseable_or_none_obj_returns_empty_list():
+    class _BrokenFiling:
+        def obj(self):
+            raise ValueError("missing XML")
+
+    class _NoneFiling:
+        def obj(self):
+            return None
+
+    assert extract_insider_transactions(_BrokenFiling()) == []
+    assert extract_insider_transactions(_NoneFiling()) == []
+

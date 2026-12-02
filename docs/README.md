@@ -8,6 +8,7 @@ Project documentation for the SEC filing analysis pipeline.
 |---|---|
 | [architecture.md](architecture.md) | Pipeline overview, data-flow diagram, notebooks, data folders. |
 | [data-models/](data-models/) | **Current implementation.** The `basics` and `features` schemas, every column, and its calculation rule. |
+| [data-models/semantic-model.md](data-models/semantic-model.md) | Five-table Power BI surface, calendar periods, exchange filters, filing-price comparisons, and company KPI views. |
 | [strategies/](strategies/) | Stock strategies, metric/KPI specifications, methodology rules, standing principles — the analytical background the pipeline serves. |
 | [roadmap/](roadmap/) | TODOs and future/unbuilt features. Kept out of the implementation docs on purpose. |
 

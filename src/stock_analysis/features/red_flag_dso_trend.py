@@ -3,6 +3,7 @@ from __future__ import annotations
 import polars as pl
 
 from stock_analysis.features.add_trailing_twelve_months import ttm_expr
+from stock_analysis.features.safe_ratio import safe_ratio
 
 
 def add_dso_trend(basics: pl.DataFrame) -> pl.DataFrame:
@@ -17,15 +18,17 @@ def add_dso_trend(basics: pl.DataFrame) -> pl.DataFrame:
     threshold) can indicate channel-stuffing or weakening collections rather than
     genuine demand growth.
 
-    Requires: `accounts_receivable`, `revenue`.
+    Financial companies have null metrics and flag.
+    Requires: `accounts_receivable`, `revenue`, `is_financial`.
     """
     revenue_ttm = ttm_expr("revenue")
-    dso = pl.col("accounts_receivable") / revenue_ttm * 365
+    dso = safe_ratio(pl.col("accounts_receivable"), revenue_ttm) * 365
     dso_trend = dso - dso.shift(4).over("cik")
-    revenue_growth_ttm = revenue_ttm / revenue_ttm.shift(4).over("cik") - 1
+    revenue_growth_ttm = safe_ratio(revenue_ttm, revenue_ttm.shift(4).over("cik")) - 1
     dso_trend_flag = ((dso_trend > 0) & (revenue_growth_ttm <= 0.05)).fill_null(False)
+    in_scope = ~pl.col("is_financial")
     return basics.with_columns(
-        dso.alias("dso"),
-        dso_trend.alias("dso_trend"),
-        dso_trend_flag.alias("dso_trend_flag"),
+        pl.when(in_scope).then(dso).alias("dso"),
+        pl.when(in_scope).then(dso_trend).alias("dso_trend"),
+        pl.when(in_scope).then(dso_trend_flag).alias("dso_trend_flag"),
     )

@@ -1,0 +1,55 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.9.0/schema.json",
+  "name": "source_notes",
+  "position": {
+    "x": 24,
+    "y": 930,
+    "z": 10,
+    "width": 1552,
+    "height": 134,
+    "tabOrder": 10
+  },
+  "visual": {
+    "visualType": "textbox",
+    "objects": {
+      "general": [
+        {
+          "properties": {
+            "paragraphs": [
+              {
+                "textRuns": [
+                  {
+                    "value": "Select companies in the slicer; each becomes its own line. The axis is the calendar year-quarter a filing covers, assigned as period end minus 15 days, so companies with different fiscal year ends line up. It is not an exact calendar reallocation of the underlying values.",
+                    "textStyle": {
+                      "fontSize": "10pt"
+                    }
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "All four measures are trailing-twelve-month values read at each quarter, never summed across quarters or companies. A gap in a line means no filed quarter in that bucket, not zero. The first three quarters of a company's history are blank because a TTM window is incomplete.",
+                    "textStyle": {
+                      "fontSize": "10pt"
+                    }
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "Revenue TTM shows scale, growth YoY shows rate, FCF margin shows cash conversion, Rule of 40 combines growth and operating margin (40 is the conventional bar). Year filters the axis. Clicking a line does not cross-filter the other charts. Is Listed excludes OTC-only records; Exchanges selects whole listing combinations.",
+                    "textStyle": {
+                      "fontSize": "10pt"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

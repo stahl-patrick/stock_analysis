@@ -23,7 +23,7 @@ def _as_list(value: Any) -> list[str]:
     return [str(value)]
 
 
-def _canonical_ticker(value: str) -> str:
+def canonicalize_ticker(value: str) -> str:
     return re.sub(r"[^A-Z0-9]", "", value.upper())
 
 
@@ -64,7 +64,7 @@ def build_stooq_security_bridge(
         for index, ticker in enumerate(tickers):
             exchange = exchanges[index] if index < len(exchanges) else ""
             candidate = (str(company["cik"]).zfill(10), ticker)
-            ticker_key = _canonical_ticker(ticker)
+            ticker_key = canonicalize_ticker(ticker)
             ticker_only_candidates.setdefault(ticker_key, []).append(candidate)
             if exchange:
                 candidates.setdefault(
@@ -91,7 +91,7 @@ def build_stooq_security_bridge(
             )
             continue
 
-        ticker_key = _canonical_ticker(security["ticker"])
+        ticker_key = canonicalize_ticker(security["ticker"])
         exact = candidates.get(
             (ticker_key, _canonical_exchange(security["exchange"])),
             [],

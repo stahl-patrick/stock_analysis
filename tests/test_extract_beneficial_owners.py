@@ -99,3 +99,17 @@ def test_identity_only_older_filing_degrades_gracefully():
     assert r["percent_of_class"] == 0.0
     assert r["cusip"] is None  # empty string normalized to None
     assert r["type_of_reporting_person"] is None
+
+
+def test_unparseable_or_none_obj_returns_empty_list():
+    class _BrokenFiling:
+        def obj(self):
+            raise ValueError("missing XML")
+
+    class _NoneFiling:
+        def obj(self):
+            return None
+
+    assert extract_beneficial_owners(_BrokenFiling()) == []
+    assert extract_beneficial_owners(_NoneFiling()) == []
+

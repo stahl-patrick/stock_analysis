@@ -3,6 +3,28 @@
 Not implemented. Split into event-based signals that are consciously deferred, discussed-but-
 unspecced forward items, and non-pipeline open questions.
 
+## Monthly portfolio backtest: approved assumptions
+
+The monthly cash-flow simulator is not implemented. These assumptions apply to its
+planned protocol, not the existing quarterly Quality/QVM diagnostic backtest.
+The detailed [monthly backtest protocol](monthly-backtest-protocol.md) specifies execution,
+the bounded comparison matrix, reporting limitations and acceptance fixtures.
+
+- On 2026-09-13, the user replaced the EUR 1,000 monthly contribution with **USD 1,000
+	per month** for purchases. Portfolio cash, purchases, valuations, and reported returns
+	use USD. This is a denomination assumption, not an EUR/USD conversion.
+- Skip currency simulation: no exchange-rate paths, FX gains/losses, conversion spreads,
+	or EUR reporting. FX integration is not a prerequisite for this USD-only experiment.
+- The user approved a fixed **USD 15 per executed order** in place of EUR 15 as a
+	modelling approximation, not a currency conversion. Charge it on both purchases and
+	sales; deduct fees from portfolio cash, not from additional external contributions.
+- Currency simplification does not validate dividend/adjustment treatment, Finnish account
+	taxation, or point-in-time inputs. Existing limitations remain; do not label USD results
+	as EUR after-tax performance or relax the corresponding validation scenario.
+- Use the approved filtered run's input manifest at
+	`data/modelled/backtest/runs/20260913-exclude-affected-symbols/manifest.json`.
+	The 49 affected symbols and approved DDT/TWOD dependency exclusions remain in force.
+
 ## Deferred event/filing-based signals
 
 These are named in the feature model as intentionally **not implemented** because they need a new

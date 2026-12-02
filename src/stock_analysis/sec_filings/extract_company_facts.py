@@ -207,8 +207,10 @@ def extract_company_facts(
             extraction_errors[fact_name] = "No matching fact found for the filing period."
 
     # Fallback: calculate total_liabilities from assets - equity if not found
-    if facts.get("total_liabilities") is None and facts.get("total_assets") is not None and facts.get("stockholders_equity") is not None:
-        facts["total_liabilities"] = facts["total_assets"] - facts["stockholders_equity"]
+    assets = facts.get("total_assets")
+    equity = facts.get("stockholders_equity")
+    if facts.get("total_liabilities") is None and assets is not None and equity is not None:
+        facts["total_liabilities"] = assets - equity
         if "total_liabilities" in extraction_errors:
             extraction_errors["total_liabilities"] = "Calculated as total_assets - stockholders_equity (concept not found)."
 

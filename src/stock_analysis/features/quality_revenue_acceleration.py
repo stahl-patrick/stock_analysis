@@ -3,6 +3,7 @@ from __future__ import annotations
 import polars as pl
 
 from stock_analysis.features.add_trailing_twelve_months import ttm_expr
+from stock_analysis.features.safe_ratio import safe_ratio
 
 
 def add_revenue_acceleration(basics: pl.DataFrame) -> pl.DataFrame:
@@ -19,12 +20,12 @@ def add_revenue_acceleration(basics: pl.DataFrame) -> pl.DataFrame:
     Requires `basics` to have `revenue` and `cost_of_revenue`.
     """
     revenue_ttm = ttm_expr("revenue")
-    revenue_growth_ttm = revenue_ttm / revenue_ttm.shift(4).over("cik") - 1
+    revenue_growth_ttm = safe_ratio(revenue_ttm, revenue_ttm.shift(4).over("cik")) - 1
     revenue_acceleration = revenue_growth_ttm - revenue_growth_ttm.shift(1).over(
         "cik"
     )
     cost_of_revenue_ttm = ttm_expr("cost_of_revenue")
-    gross_margin_ttm = (revenue_ttm - cost_of_revenue_ttm) / revenue_ttm
+    gross_margin_ttm = safe_ratio(revenue_ttm - cost_of_revenue_ttm, revenue_ttm)
     gross_margin_stable_or_rising = gross_margin_ttm >= gross_margin_ttm.shift(4).over(
         "cik"
     )

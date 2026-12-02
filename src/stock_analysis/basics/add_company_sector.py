@@ -60,7 +60,7 @@ def add_sector_classification(companies: pl.DataFrame) -> pl.DataFrame:
     source of truth. `sector` is a coarse SIC-division bucket; the flags drive the
     sector-sensitive red-flag features:
 
-    - `is_financial`  (SIC 6000-6999): excluded from the Altman Z-score.
+    - `is_financial`  (SIC 6000-6999): excluded from Altman Z, Sloan, CFO/NI, DSO, and Beneish.
     - `is_utility`    (SIC 4900-4999): regulated leverage/capex marker.
     - `is_physical_goods` (SIC 2000-3999 or 5000-5999): gates inventory-vs-revenue divergence.
     """

@@ -26,7 +26,12 @@ def extract_beneficial_owners(submission_or_filing: Any) -> list[dict[str, Any]]
     Returns `[]` for a filing with no reporting persons.
     """
     filing = _unwrap(submission_or_filing)
-    schedule = filing.obj()
+    try:
+        schedule = filing.obj()
+    except Exception:
+        return []
+    if schedule is None:
+        return []
 
     issuer = getattr(schedule, "issuer_info", None)
     security = getattr(schedule, "security_info", None)

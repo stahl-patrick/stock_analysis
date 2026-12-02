@@ -1,0 +1,45 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.9.0/schema.json",
+  "name": "quality_notes",
+  "position": {
+    "x": 24,
+    "y": 922,
+    "z": 6,
+    "width": 1552,
+    "height": 66,
+    "tabOrder": 6
+  },
+  "visual": {
+    "visualType": "textbox",
+    "objects": {
+      "general": [
+        {
+          "properties": {
+            "paragraphs": [
+              {
+                "textRuns": [
+                  {
+                    "value": "One row per company (ticker - name). All quality measures select the latest available feature period within the selected calendar year(s); period and filing dates identify the snapshot. TTM values and ratios are never summed across quarters or companies.",
+                    "textStyle": {
+                      "fontSize": "11pt"
+                    }
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "Blank KPIs mean unavailable data or an inapplicable sector gate, not zero. Is Listed excludes OTC-only records. Exchanges selects whole listing combinations; select all relevant combinations for a venue. Multiple listings remain one company row.",
+                    "textStyle": {
+                      "fontSize": "11pt"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

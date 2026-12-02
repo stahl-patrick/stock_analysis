@@ -27,7 +27,7 @@ screen is removed regardless of quality rank.
 
 **Do not:** run the forensic screen as a standalone long book.
 
-### S3 — Quality + Value + Momentum, integrated (not sleeved) `SPECCED`
+### S3 — Quality + Value + Momentum, integrated (not sleeved) `BUILT`
 Rank every name on a combined score, buy the top. Do not run three separate 1/3-weighted sleeves.
 
 - Integration filters out high-momentum-but-junk names; mixing buys them in the momentum sleeve.
@@ -40,6 +40,11 @@ Rank every name on a combined score, buy the top. Do not run three separate 1/3-
 
 **Diminishing returns warning:** after quality + value + momentum + trend, added factors increase
 overfitting and turnover more than they add edge.
+
+The implemented QVM watchlist uses a frozen 50% Quality / 25% FCF yield / 25% 12-1 momentum
+definition. The companion Quality strategy uses fixed weights across five fundamental signals.
+Both use sector/date percentile ranks and a separate forensic veto. See
+[watchlist-backtest.md](watchlist-backtest.md).
 
 ### S4 — Trend / MA200 as entry gate and portfolio brake `SPECCED`
 Two separate applications:

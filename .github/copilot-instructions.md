@@ -17,6 +17,11 @@ Build a locally runnable SEC filing analysis project using `edgartools`. The uni
 
 KISS is a primary project rule. Prefer a few explicit, importable functions over hidden orchestration layers, broad abstractions, placeholder packages, or framework-like structure. Add complexity only when the current workflow proves it needs it.
 
+For data transformations and validation, prefer Polars dataset/table operations: expressions,
+joins, aggregations, lazy scans, and sinks. Avoid Python row-by-row processing and manual
+batch/partition orchestration when Polars can perform the operation directly. For migrations,
+write the target separately, validate it against the source tables, then publish it.
+
 For the first iteration:
 - No `pipeline.py` abstraction.
 - No broad project-specific cache/prewarm layer; rely on EdgarTools local storage behavior.

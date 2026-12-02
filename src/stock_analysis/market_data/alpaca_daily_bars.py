@@ -1,0 +1,355 @@
+from __future__ import annotations
+
+import json
+import os
+from datetime import date, datetime, time, timedelta, timezone
+from time import sleep
+from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlencode
+from urllib.request import Request, urlopen
+from zoneinfo import ZoneInfo
+
+import polars as pl
+
+
+_BAR_SCHEMA = {
+    "ticker": pl.String,
+    "trade_date": pl.Date,
+    "open": pl.Float64,
+    "high": pl.Float64,
+    "low": pl.Float64,
+    "close": pl.Float64,
+    "volume": pl.Float64,
+    "source": pl.String,
+    "adjustment": pl.String,
+    "is_adjusted": pl.Boolean,
+}
+_BAR_KEYS = ["ticker", "trade_date", "source", "adjustment"]
+_MARKET_TIMEZONE = ZoneInfo("America/New_York")
+
+
+def _get_alpaca_credentials() -> tuple[str, str]:
+    api_key = os.getenv("ALPACA_API_KEY_ID")
+    api_secret = os.getenv("ALPACA_API_SECRET_KEY")
+    if not api_key or not api_secret:
+        raise ValueError(
+            "ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY must be set in the environment"
+        )
+    return api_key, api_secret
+
+
+def _coerce_bar_rows(payload: Any) -> list[dict[str, Any]]:
+    if isinstance(payload, list):
+        bars = payload
+        fallback_symbol: str | None = None
+    elif isinstance(payload, dict):
+        bars = payload.get("bars") or []
+        fallback_symbol = payload.get("symbol")
+        if not bars and any(key in payload for key in ("t", "o", "h", "l", "c", "v")):
+            bars = [payload]
+    else:
+        raise TypeError("alpaca payload must be a list of bars or a dict with a 'bars' list")
+
+    if not isinstance(bars, list):
+        raise TypeError("alpaca bar payload must resolve to a list of bar dictionaries")
+
+    rows: list[dict[str, Any]] = []
+    for raw in bars:
+        if not isinstance(raw, dict):
+            raise TypeError("each alpaca bar must be a dictionary")
+        symbol_value = str(raw.get("symbol") or fallback_symbol or "").strip()
+        if not symbol_value:
+            raise ValueError("alpaca bar row is missing a ticker symbol")
+
+        timestamp = raw.get("t")
+        if timestamp is None:
+            raise ValueError("alpaca bar row is missing the timestamp 't'")
+        if isinstance(timestamp, str):
+            normalized = timestamp.replace("Z", "+00:00")
+            parsing = datetime.fromisoformat(normalized)
+            if parsing.tzinfo is None:
+                parsing = parsing.replace(tzinfo=timezone.utc)
+            trade_date = parsing.date()
+        else:
+            raise TypeError("alpaca bar timestamp must be an ISO-8601 string")
+
+        rows.append(
+            {
+                "ticker": symbol_value.upper(),
+                "trade_date": trade_date,
+                "open": float(raw["o"]),
+                "high": float(raw["h"]),
+                "low": float(raw["l"]),
+                "close": float(raw["c"]),
+                "volume": float(raw["v"]),
+            }
+        )
+
+    return rows
+
+
+def normalize_alpaca_daily_bars(
+    payload: Any,
+    *,
+    source: str,
+    is_adjusted: bool,
+) -> pl.DataFrame:
+    """Return core bars with Date trade_date and raw/all adjustment provenance.
+
+    Provider daily timestamps identify the session date in their supplied offset.
+    Security/company metadata enrichment belongs to the separate daily-price builder.
+    """
+    if not source.strip():
+        raise ValueError("source must not be empty")
+    rows = _coerce_bar_rows(payload)
+    for row in rows:
+        row["source"] = source
+        row["adjustment"] = "all" if is_adjusted else "raw"
+        row["is_adjusted"] = is_adjusted
+
+    return pl.DataFrame(rows, schema=_BAR_SCHEMA)
+
+
+def _with_adjustment(prices: pl.DataFrame) -> pl.DataFrame:
+    if "is_adjusted" in prices.columns and prices.schema["is_adjusted"] not in (
+        pl.Boolean, pl.Null,
+    ):
+        raise ValueError("is_adjusted must contain explicit booleans or nulls")
+    if "adjustment" not in prices.columns:
+        adjustment = pl.lit(None, dtype=pl.String)
+        if "is_adjusted" in prices.columns:
+            adjustment = (
+                pl.when(pl.col("is_adjusted") == True)
+                .then(pl.lit("all"))
+                .when(pl.col("is_adjusted") == False)
+                .then(pl.lit("raw"))
+                .otherwise(pl.lit(None, dtype=pl.String))
+            )
+        prices = prices.with_columns(adjustment.alias("adjustment"))
+    if "is_adjusted" not in prices.columns:
+        prices = prices.with_columns(
+            pl.when(pl.col("adjustment").is_in(["raw", "all"]))
+            .then(pl.col("adjustment") == "all")
+            .otherwise(pl.lit(None, dtype=pl.Boolean))
+            .alias("is_adjusted")
+        )
+    return prices
+
+
+def _prepare_history(prices: pl.DataFrame) -> pl.DataFrame:
+    if not prices.columns:
+        return pl.DataFrame(schema=_BAR_SCHEMA)
+    prices = _with_adjustment(prices)
+    missing = set(_BAR_SCHEMA) - set(prices.columns)
+    if missing:
+        raise ValueError(f"daily price schema is missing required columns: {sorted(missing)}")
+    return prices.with_columns(
+        *[pl.col(name).cast(dtype) for name, dtype in _BAR_SCHEMA.items()],
+    ).with_columns(pl.col("ticker").str.strip_chars().str.to_uppercase())
+
+
+def _ticker_list(tickers: str | list[str]) -> list[str]:
+    symbols = [tickers] if isinstance(tickers, str) else tickers
+    normalized = list(dict.fromkeys(symbol.strip().upper() for symbol in symbols))
+    if any(not symbol for symbol in normalized):
+        raise ValueError("tickers must not contain an empty symbol")
+    return normalized
+
+
+def _completed_end(end_date: str | None) -> date:
+    if end_date is None:
+        raise ValueError("end_date must explicitly identify a completed day")
+    end = date.fromisoformat(end_date)
+    if end >= datetime.now(_MARKET_TIMEZONE).date():
+        raise ValueError("end_date must precede the current America/New_York calendar day")
+    return end
+
+
+def get_latest_trade_date(
+    prices: pl.DataFrame,
+    *,
+    tickers: str | list[str] | None = None,
+    source: str | None = None,
+    adjustment: str | None = None,
+) -> str | None:
+    """Return an ISO date, optionally filtered to one provider/adjustment series."""
+    if prices.is_empty():
+        return None
+
+    filtered = _with_adjustment(prices)
+    if tickers is not None:
+        filtered = filtered.filter(
+            pl.col("ticker").str.strip_chars().str.to_uppercase().is_in(_ticker_list(tickers))
+        )
+    if source is not None:
+        filtered = filtered.filter(pl.col("source") == source)
+    if adjustment is not None:
+        filtered = filtered.filter(pl.col("adjustment") == adjustment)
+
+    if filtered.is_empty():
+        return None
+
+    latest = filtered["trade_date"].cast(pl.Date).max()
+    return None if latest is None else str(latest)
+
+
+def fetch_alpaca_daily_bars(
+    tickers: str | list[str],
+    start_date: str,
+    end_date: str,
+    *,
+    adjusted: bool = False,
+    source: str = "alpaca",
+    feed: str = "iex",
+    timeout: float = 30.0,
+    max_retries: int = 3,
+) -> pl.DataFrame:
+    """Fetch all pages between inclusive ISO dates, through a completed NY day.
+
+    IEX is the default single-exchange feed, not consolidated market volume. Select
+    feed='sip' explicitly with appropriate Alpaca entitlements; feeds are never
+    silently substituted. Keep a persisted series on the same feed (or use distinct
+    source labels). HTTP 429 retries are bounded to max_retries (0..5), with each
+    delay capped at 30 seconds. timeout is per request. Credentials are never logged.
+    """
+    start = date.fromisoformat(start_date)
+    end = _completed_end(end_date)
+    if start > end:
+        raise ValueError("start_date must not be after end_date")
+    if feed not in {"iex", "sip"}:
+        raise ValueError("feed must be 'iex' or 'sip'")
+    if not 0 < timeout < float("inf") or not 0 <= max_retries <= 5:
+        raise ValueError("timeout must be finite and positive; max_retries must be 0..5")
+    empty = normalize_alpaca_daily_bars([], source=source, is_adjusted=adjusted)
+    ticker_list = _ticker_list(tickers)
+    if not ticker_list:
+        return empty
+
+    api_key, api_secret = _get_alpaca_credentials()
+    frames: list[pl.DataFrame] = []
+    for ticker in ticker_list:
+        parameters = {
+            "timeframe": "1D",
+            "start": datetime.combine(start, time.min, _MARKET_TIMEZONE).isoformat(),
+            "end": datetime.combine(end, time.max, _MARKET_TIMEZONE).isoformat(),
+            "adjustment": "all" if adjusted else "raw",
+            "limit": "10000",
+            "sort": "asc",
+            "feed": feed,
+        }
+        seen_tokens: set[str] = set()
+        while True:
+            request = Request(
+                f"https://data.alpaca.markets/v2/stocks/{quote(ticker, safe='')}/bars?"
+                + urlencode(parameters),
+                headers={
+                    "APCA-API-KEY-ID": api_key,
+                    "APCA-API-SECRET-KEY": api_secret,
+                    "Accept": "application/json",
+                },
+            )
+            for attempt in range(max_retries + 1):
+                try:
+                    with urlopen(request, timeout=timeout) as response:
+                        parsed = json.loads(response.read().decode("utf-8"))
+                    break
+                except HTTPError as error:
+                    status = error.code
+                    retry_after = error.headers.get("Retry-After") if error.headers else None
+                    error.close()
+                    if status != 429 or attempt == max_retries:
+                        raise RuntimeError(f"Alpaca request failed (HTTP {status})") from None
+                    try:
+                        delay = float(retry_after) if retry_after else float(2 ** attempt)
+                    except ValueError:
+                        delay = float(2 ** attempt)
+                    sleep(min(30.0, max(0.0, delay)))
+                except (URLError, TimeoutError):
+                    raise RuntimeError("Alpaca request failed or timed out") from None
+            if not isinstance(parsed, dict) or "bars" not in parsed:
+                raise ValueError("Alpaca response must contain bars")
+            frames.append(normalize_alpaca_daily_bars(
+                {**parsed, "symbol": ticker}, source=source, is_adjusted=adjusted,
+            ))
+            token = parsed.get("next_page_token")
+            if not token:
+                break
+            if not isinstance(token, str) or token in seen_tokens:
+                raise ValueError("Alpaca returned an invalid or repeated page token")
+            seen_tokens.add(token)
+            parameters["page_token"] = token
+
+    return (
+        pl.concat(frames, how="vertical")
+        .filter(pl.col("trade_date").is_between(start, end))
+        .unique(subset=_BAR_KEYS, keep="last")
+        .sort(_BAR_KEYS)
+    )
+
+
+def backfill_alpaca_daily_bars(
+    existing: pl.DataFrame,
+    *,
+    tickers: str | list[str] | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    new_rows: pl.DataFrame | None = None,
+    adjusted: bool = True,
+    source: str = "alpaca",
+    feed: str = "iex",
+    timeout: float = 30.0,
+    max_retries: int = 3,
+) -> pl.DataFrame:
+    """Upsert on ticker/date/source/adjustment, retaining all extra columns.
+
+    Fetch each ticker from its own matching series' latest date (one-day overlap),
+    bounded below by start_date when supplied. Missing series require start_date;
+    fetching always requires an explicit completed end_date. All boundaries are
+    validated before any requests. This does not fill internal gaps or revise all
+    historical corporate-action adjustments; use fetch plus new_rows for that.
+
+    Incoming bars win overlaps; extra columns retain their last non-null value on
+    that exact identity. New identities are not enriched from other observations.
+    Without an adjustment column, only explicit legacy booleans infer raw/all;
+    missing/null booleans stay unknown. Existing adjustment labels (including
+    unknown, split, or null) are never replaced by boolean inference.
+    """
+    existing_cast = _prepare_history(existing)
+    if new_rows is None:
+        if tickers is None:
+            raise ValueError("tickers must be provided when new_rows is not supplied")
+        end = _completed_end(end_date)
+        initial_start = date.fromisoformat(start_date) if start_date is not None else None
+        if initial_start is not None and initial_start > end:
+            raise ValueError("start_date must not be after end_date")
+        boundaries: list[tuple[str, date]] = []
+        for ticker in _ticker_list(tickers):
+            latest = get_latest_trade_date(
+                existing_cast, tickers=ticker, source=source,
+                adjustment="all" if adjusted else "raw",
+            )
+            if latest is None and initial_start is None:
+                raise ValueError(f"start_date is required for missing history: {ticker}/{source}")
+            start = date.fromisoformat(latest) if latest is not None else initial_start
+            assert start is not None
+            if initial_start is not None:
+                start = max(start, initial_start)
+            if start <= end:
+                boundaries.append((ticker, start))
+        frames = [fetch_alpaca_daily_bars(
+            ticker, start.isoformat(), end.isoformat(), adjusted=adjusted,
+            source=source, feed=feed, timeout=timeout, max_retries=max_retries,
+        ) for ticker, start in boundaries]
+        new_rows = pl.concat(frames, how="diagonal_relaxed") if frames else pl.DataFrame(schema=_BAR_SCHEMA)
+
+    combined = pl.concat([existing_cast, _prepare_history(new_rows)], how="diagonal_relaxed")
+    return (
+        combined.group_by(_BAR_KEYS)
+        .agg([
+            pl.col(name).last() if name in _BAR_SCHEMA else pl.col(name).drop_nulls().last()
+            for name in combined.columns if name not in _BAR_KEYS
+        ])
+        .select(combined.columns)
+        .sort(_BAR_KEYS)
+    )

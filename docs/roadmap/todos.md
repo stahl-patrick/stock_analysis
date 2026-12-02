@@ -18,11 +18,7 @@ price/liquidity universe filters are implemented. Remaining before research-grad
 - Start with **fast growers + stalwarts** — map to existing quality/growth signals
 - **Cyclicals later**, with sector-normalized mid-cycle earnings
 - **Skip turnarounds and asset plays** (see dismissed strategies)
-- Sector classification now exists (`add_company_sector`, `is_financial`/`is_utility`
-  flags on `basics`): financials are already excluded from the Altman Z-score, and
-  utilities are flagged. Remaining: extend the financial-sector exclusion to the other
-  accrual/distress models (Sloan, Beneish, DSO, CFO/NI) and apply separate
-  leverage/capex handling for utilities.
+- Apply separate leverage/capex handling for utilities using the `is_utility` flag on `basics`.
 
 ## TODO-3 — Define 2–4 coarse regime-conditioning indicators
 Candidates:
@@ -49,13 +45,6 @@ history.
 Items tagged `BUILT` in [../strategies/](../strategies/) were reconstructed from conversation
 history, not read from source. Confirm against actual code before relying on them.
 [../data-models/](../data-models/) is the authoritative record of what is implemented.
-
-## TODO-7 — Define & backtest watchlist scorings
-The [watchlist](../data-models/watchlist.md) currently ranks on a **placeholder** composite
-(mean of Track A quality percentile ranks). Define real scoring scheme(s) from the feature set
-and backtest them (which quality signals, weights, red-flag veto rules, sector normalization),
-then replace the placeholder `watchlist_score`/`reason`. Keep the two-track separation — rank on
-quality, veto on integrity, never blend.
 
 ## TODO-8 — Ownership follow-ons
 Built: Form 4 insider transactions + 13D/13G beneficial owners (see
@@ -91,8 +80,8 @@ Carried from the feature implementation:
 - ~~**Industry/SIC-based gating.**~~ **Done.** Sector + gate flags are derived on the
   [companies dimension](../data-models/companies.md) (`add_sector_classification`), and
   `add_company_sector` attaches the `is_financial`/`is_utility`/`is_physical_goods` flags to
-  `basics` for gating. `red_flag_altman_z_score.py` now excludes financials;
+  `basics` for gating. Altman Z, Sloan, Beneish, DSO, and CFO/NI exclude financials;
   `red_flag_inventory_revenue_divergence.py` now gates on `is_physical_goods` instead of the
-  null-inventory proxy. Remaining sector work (broader accrual/distress exclusion,
-  manufacturer-specific classic Z, sector+quarter cross-sectional normalization) is tracked
+  null-inventory proxy. Remaining sector work (manufacturer-specific classic Z and
+  sector+quarter cross-sectional normalization) is tracked
   under TODO-2 and the Altman item above.

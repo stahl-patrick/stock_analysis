@@ -1,5 +1,29 @@
-relationship 6342d4af-aba7-4a28-bc32-ca7cf9316d18
-	joinOnDateBehavior: datePartOnly
-	fromColumn: analysis.period_end
-	toColumn: LocalDateTable_7e0553ed-02b2-41df-b443-86ad9ee6445e.Date
+relationship 'Basic Metrics to Company'
+	fromColumn: 'Basic Metrics'.CIK
+	toColumn: Company.CIK
+
+relationship 'Features to Company'
+	fromColumn: Features.CIK
+	toColumn: Company.CIK
+
+relationship 'Stock Quotations to Company'
+	fromColumn: 'Stock Quotations'.CIK
+	toColumn: Company.CIK
+
+relationship 'Basic Metrics to Calendar'
+	fromColumn: 'Basic Metrics'.'Calendar Date'
+	toColumn: Date.Date
+
+relationship 'Features to Calendar'
+	fromColumn: Features.'Calendar Date'
+	toColumn: Date.Date
+
+relationship 'Stock Quotations to Date'
+	fromColumn: 'Stock Quotations'.'Trade Date'
+	toColumn: Date.Date
+
+relationship 'Basic Metrics Filing to Date'
+	isActive: false
+	fromColumn: 'Basic Metrics'.'Filing Date'
+	toColumn: Date.Date
 

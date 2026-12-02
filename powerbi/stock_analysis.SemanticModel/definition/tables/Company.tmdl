@@ -1,0 +1,69 @@
+/// One row per company CIK. Current listing attributes, not historical exchange membership.
+table Company
+	lineageTag: e1311b62-6d74-4ade-a21e-5021cfe96b44
+
+	column CIK
+		dataType: string
+		isHidden
+		isKey
+		lineageTag: 8f324213-748e-4e33-b336-4ad035f176a5
+		summarizeBy: none
+		sourceColumn: cik
+
+	/// First SEC ticker for display; the quotation table identifies the actual selected security.
+	column Ticker
+		dataType: string
+		lineageTag: 07c2e335-6c8d-460c-b50e-535b5060ba16
+		summarizeBy: none
+		sourceColumn: ticker
+
+	column 'Company Name'
+		dataType: string
+		lineageTag: fc9ac479-cbba-4f30-8fc8-fc8855f6d238
+		summarizeBy: none
+		sourceColumn: name
+
+	/// Combined label for the company selector and first screener column.
+	column Company
+		dataType: string
+		lineageTag: 71853773-263d-4343-a411-ebf1e3c1ff71
+		summarizeBy: none
+		sourceColumn: company_label
+
+	/// Sorted, distinct uppercase exchange tokens. Multiple listings remain one company row.
+	column Exchanges
+		dataType: string
+		lineageTag: 55ea0fdf-267f-4319-acb2-374e88ba3c8f
+		summarizeBy: none
+		sourceColumn: exchanges
+
+	column Sector
+		dataType: string
+		lineageTag: e9909472-15e5-4f9b-91bc-ca2a2c1a9ac4
+		summarizeBy: none
+		sourceColumn: sector
+
+	/// True when current SEC metadata identifies NASDAQ, NYSE, NYSE American, or CBOE. OTC alone is not a listing.
+	column 'Is Listed'
+		dataType: boolean
+		lineageTag: 29209b7c-41ee-41f0-83d6-37b527d77c9f
+		summarizeBy: none
+		sourceColumn: is_listed
+
+	partition Company = m
+		mode: import
+		source =
+				let
+				    Source = Parquet.Document(File.Contents("C:\code\playground\stock_analysis\data\modelled\companies\companies.parquet")),
+				    Selected = Table.SelectColumns(Source, {"cik", "name", "tickers", "exchanges", "sector"}),
+				    ExchangeList = Table.AddColumn(Selected, "exchange_list", each if [exchanges] = null then {} else List.Sort(List.Distinct(List.Select(List.Transform(Text.Split([exchanges], "|"), each Text.Upper(Text.Trim(_))), each _ <> ""))), type list),
+				    RecognizedExchanges = {"NASDAQ", "NYSE", "NYSE AMERICAN", "CBOE"},
+				    Listed = Table.AddColumn(ExchangeList, "is_listed", each List.ContainsAny([exchange_list], RecognizedExchanges), type logical),
+				    Ticker = Table.AddColumn(Listed, "ticker", each if [tickers] = null then null else List.First(List.Select(Text.Split([tickers], "|"), each Text.Trim(_) <> ""), null), type text),
+				    Label = Table.AddColumn(Ticker, "company_label", each (if [ticker] = null then [cik] else [ticker]) & " - " & [name], type text),
+				    WithoutExchanges = Table.RemoveColumns(Label, {"exchanges"}),
+				    Exchanges = Table.AddColumn(WithoutExchanges, "exchanges", each Text.Combine([exchange_list], " | "), type text),
+				    Result = Table.RemoveColumns(Exchanges, {"tickers", "exchange_list"})
+				in
+				    Result
+

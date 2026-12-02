@@ -3,6 +3,7 @@ from __future__ import annotations
 import polars as pl
 
 from stock_analysis.features.add_trailing_twelve_months import avg4_expr, ttm_expr
+from stock_analysis.features.safe_ratio import safe_ratio
 
 
 def add_gross_profitability(basics: pl.DataFrame) -> pl.DataFrame:
@@ -18,5 +19,5 @@ def add_gross_profitability(basics: pl.DataFrame) -> pl.DataFrame:
     gross_profit_ttm = ttm_expr("revenue") - ttm_expr("cost_of_revenue")
     avg_total_assets = avg4_expr("total_assets")
     return basics.with_columns(
-        (gross_profit_ttm / avg_total_assets).alias("gross_profitability")
+        safe_ratio(gross_profit_ttm, avg_total_assets).alias("gross_profitability")
     )

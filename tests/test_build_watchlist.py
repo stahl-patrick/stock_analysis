@@ -1,10 +1,4 @@
-"""Unit tests for the watchlist model.
-
-The placeholder composite score is a mean of cross-sectional percentile ranks, so the
-expected ordering is computed independently here from the raw quality inputs. The watchlist
-is built from the star-schema fact tables (quality_features + red_flags) joined to the
-companies dimension.
-"""
+"""Unit tests for the dual-strategy watchlist model."""
 from __future__ import annotations
 
 from datetime import date
@@ -66,22 +60,39 @@ def _companies() -> pl.DataFrame:
     )
 
 
+def _market_features() -> pl.DataFrame:
+    return pl.DataFrame(
+        {
+            "cik": list(_COMPANIES),
+            "trade_date": [date(2025, 5, 1)] * 3,
+            "close": [10.0, 11.0, 12.0],
+            "market_cap": [500_000_000.0] * 3,
+            "market_cap_shares_date": [date(2025, 3, 31)] * 3,
+            "fcf_yield": [0.03, 0.02, 0.01],
+            "median_dollar_volume_63d": [2_000_000.0] * 3,
+            "moving_average_200d": [9.0] * 3,
+            "above_moving_average_200d": [True] * 3,
+            "momentum_12_1_price_return": [0.3, 0.2, 0.1],
+        }
+    )
+
+
 def _build(top_n, market_features=None):
     return build_watchlist(
         _quality_features(),
         _red_flags(),
         _companies(),
         top_n=top_n,
-        market_features=market_features,
+        market_features=_market_features() if market_features is None else market_features,
     )
 
 
 def test_top_n_selection_and_ranking():
     wl = _build(2)
-    assert wl.height == 2
-    assert wl["company_ticker"].to_list() == ["AAA", "BBB"]  # C excluded
-    assert wl["score_rank"].to_list() == [1, 2]
-    assert wl["watchlist_score"][0] > wl["watchlist_score"][1]
+    assert wl.height == 4
+    assert wl["strategy"].to_list() == ["quality", "quality", "qvm", "qvm"]
+    assert wl["company_ticker"].to_list() == ["AAA", "CCC", "AAA", "CCC"]
+    assert wl["score_rank"].to_list() == [1, 2, 1, 2]
 
 
 def test_top_n_remains_fourth_positional_argument():
@@ -91,36 +102,39 @@ def test_top_n_remains_fourth_positional_argument():
 
 def test_one_row_per_company_and_latest_quarter_used():
     wl = _build(3)
-    assert wl.height == 3
-    assert wl["cik"].n_unique() == 3
+    assert wl.height == 4
+    assert wl.select("strategy", "cik").unique().height == wl.height
     # C's latest (weak) quarter is used, so it ranks last despite the strong early quarter
-    assert wl.sort("score_rank")["company_ticker"].to_list()[-1] == "CCC"
+    assert (
+        wl.filter(pl.col("company_ticker") == "CCC")["score_rank"].to_list()
+        == [2, 2]
+    )
 
 
 def test_reason_event_date_and_red_flags_populated():
     wl = _build(3)
-    assert wl["reason"].n_unique() == 1
-    assert "placeholder" in wl["reason"][0]
-    a = wl.filter(pl.col("company_ticker") == "AAA").row(0, named=True)
+    assert all("placeholder" not in reason for reason in wl["reason"])
+    assert any(reason.startswith("Quality:") for reason in wl["reason"])
+    assert any(reason.startswith("QVM:") for reason in wl["reason"])
+    a = wl.filter(
+        (pl.col("company_ticker") == "AAA") & (pl.col("strategy") == "quality")
+    ).row(0, named=True)
     assert a["event_date"] == date(2025, 4, 30)  # latest quarter's filing_date
-    b = wl.filter(pl.col("company_ticker") == "BBB").row(0, named=True)
-    assert b["red_flag_count"] == 1
-    assert b["red_flags"] == "altman_z_score_flag"
+    assert a["strategy_date"] == date(2025, 5, 1)
     assert a["red_flag_count"] == 0
     assert a["red_flags"] == ""
+    assert "BBB" not in wl["company_ticker"].to_list()
 
 
 def test_market_filters_apply_when_market_columns_are_present():
-    market_features = _quality_features().select("cik").unique().with_columns(
-        pl.when(pl.col("cik") == "0000000001").then(10.0).otherwise(4.0).alias("close"),
-        pl.lit(500_000_000.0).alias("market_cap"),
-        pl.lit(2_000_000.0).alias("median_dollar_volume_63d"),
+    market_features = _market_features().with_columns(
+        pl.when(pl.col("cik") == "0000000001").then(10.0).otherwise(4.0).alias("close")
     )
 
     wl = _build(3, market_features)
 
-    assert wl["company_ticker"].to_list() == ["AAA"]
-    assert wl["close"].to_list() == [10.0]
+    assert wl["company_ticker"].to_list() == ["AAA", "AAA"]
+    assert wl["close"].to_list() == [10.0, 10.0]
 
 
 def test_partial_market_columns_raise():
@@ -130,3 +144,16 @@ def test_partial_market_columns_raise():
 
     with pytest.raises(ValueError, match="market screening columns are incomplete"):
         _build(3, market_features)
+
+
+def test_watchlist_carries_market_freshness_and_source():
+    market = _market_features().with_columns(
+        pl.when(pl.col("cik") == "0000000003").then(True).otherwise(False).alias("market_data_is_stale"),
+        pl.lit(date(2025, 5, 1)).alias("market_data_reference_date"),
+        pl.lit("alpaca_sip").alias("source"),
+        pl.lit("raw").alias("adjustment"),
+    )
+    watchlist = _build(3, market)
+    stale = watchlist.filter(pl.col("cik") == "0000000003")
+    assert stale["market_data_is_stale"].to_list() == [True, True]
+    assert stale["source"].to_list() == ["alpaca_sip", "alpaca_sip"]
