@@ -1,0 +1,146 @@
+/// Shared daily calendar; quarterly facts use assigned calendar-quarter ends and quotes use trading dates.
+table Date
+	lineageTag: 3ccd5ad2-a7ab-45d4-8a60-b79a192459dd
+	dataCategory: Time
+
+	/// Contiguous calendar date.
+	column Date
+		dataType: dateTime
+		isUnique
+		isKey
+		formatString: yyyy-MM-dd
+		lineageTag: 74638b47-3e22-47c6-bdbf-ea1d1d5b2d14
+		summarizeBy: none
+		sourceColumn: Date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	/// Calendar year.
+	column Year
+		dataType: int64
+		formatString: 0
+		lineageTag: e4525c22-9f35-4bea-bf0a-e20c98bd639b
+		summarizeBy: none
+		sourceColumn: Year
+
+	/// Calendar quarter number used for sorting.
+	column 'Quarter Number'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 0fc25770-55c3-46b6-be37-1a1b882da19d
+		summarizeBy: none
+		sourceColumn: Quarter Number
+
+	/// Calendar quarter label.
+	column Quarter
+		dataType: string
+		lineageTag: 4433a2af-8bf4-4393-8982-2e5f021725be
+		summarizeBy: none
+		sourceColumn: Quarter
+		sortByColumn: 'Quarter Number'
+
+	/// Calendar month number used for sorting.
+	column 'Month Number'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 8d8f40bb-8b9b-4c6a-beb7-c85dba0e2382
+		summarizeBy: none
+		sourceColumn: Month Number
+
+	/// Calendar month name.
+	column Month
+		dataType: string
+		lineageTag: 80337371-b701-4eed-9fcb-d81259ab1f70
+		summarizeBy: none
+		sourceColumn: Month
+		sortByColumn: 'Month Number'
+
+	/// Day of month.
+	column Day
+		dataType: int64
+		formatString: 0
+		lineageTag: 18aa459f-2c13-4c52-a9a5-81e44a215091
+		summarizeBy: none
+		sourceColumn: Day
+
+	/// Chronologically sortable quarter label such as 2026-q1.
+	column 'Year Quarter'
+		dataType: string
+		lineageTag: b27c62a7-2ad4-4bc3-8e1d-6974bfb56d75
+		summarizeBy: none
+		sourceColumn: Year Quarter
+		sortByColumn: 'Year Quarter Sort'
+
+	column 'Year Quarter Sort'
+		dataType: int64
+		isHidden
+		lineageTag: f0d4c135-7a39-4446-a757-52feabe31a89
+		summarizeBy: none
+		sourceColumn: Year Quarter Sort
+
+	/// Calendar month in yyyyMM form, such as 202601.
+	column 'Year Month'
+		dataType: string
+		lineageTag: 26357754-ab9e-414a-81d0-a0bdddd0bbac
+		summarizeBy: none
+		sourceColumn: Year Month
+		sortByColumn: 'Year Month Sort'
+
+	column 'Year Month Sort'
+		dataType: int64
+		isHidden
+		lineageTag: ed7320fa-76c2-4ab9-aea3-8257da1613cd
+		summarizeBy: none
+		sourceColumn: Year Month Sort
+
+	column 'ISO Date'
+		dataType: string
+		lineageTag: 52bc9e17-92da-4612-9535-0ec3360451e3
+		summarizeBy: none
+		sourceColumn: ISO Date
+		sortByColumn: Date
+
+	hierarchy Calendar
+		lineageTag: 7cba33cf-839b-41ae-8315-2446a84f5fa2
+
+		level Year
+			lineageTag: d207d800-24f4-476d-8620-ca1429deafa9
+			column: Year
+
+		level Quarter
+			lineageTag: 1e622a48-84d1-4501-9d9f-35449fa5ca16
+			column: 'Year Quarter'
+
+		level Month
+			lineageTag: 3b0479bd-81b5-4249-b7e1-e00c069984c7
+			column: 'Year Month'
+
+		level Date
+			lineageTag: 282de7ad-3d9e-478c-a1f9-09390cfbdaa2
+			column: Date
+
+	partition Date = m
+		mode: import
+		source =
+				let
+				    StartDate = #date(1990, 1, 1),
+				    EndDate = Date.EndOfYear(Date.AddYears(Date.From(DateTime.LocalNow()), 1)),
+				    Dates = List.Dates(StartDate, Duration.Days(EndDate - StartDate) + 1, #duration(1, 0, 0, 0)),
+				    Source = Table.FromList(Dates, Splitter.SplitByNothing(), {"Date"}),
+				    Typed = Table.TransformColumnTypes(Source, {{"Date", type date}}),
+				    AddYear = Table.AddColumn(Typed, "Year", each Date.Year([Date]), Int64.Type),
+				    AddQuarterNumber = Table.AddColumn(AddYear, "Quarter Number", each Date.QuarterOfYear([Date]), Int64.Type),
+				    AddQuarter = Table.AddColumn(AddQuarterNumber, "Quarter", each "Q" & Text.From([Quarter Number]), type text),
+				    AddMonthNumber = Table.AddColumn(AddQuarter, "Month Number", each Date.Month([Date]), Int64.Type),
+				    AddMonth = Table.AddColumn(AddMonthNumber, "Month", each Date.MonthName([Date]), type text),
+				    AddDay = Table.AddColumn(AddMonth, "Day", each Date.Day([Date]), Int64.Type),
+				    QuarterSort = Table.AddColumn(AddDay, "Year Quarter Sort", each [Year] * 10 + [Quarter Number], Int64.Type),
+				    YearQuarter = Table.AddColumn(QuarterSort, "Year Quarter", each Text.From([Year]) & "-q" & Text.From([Quarter Number]), type text),
+				    MonthSort = Table.AddColumn(YearQuarter, "Year Month Sort", each [Year] * 100 + [Month Number], Int64.Type),
+				    YearMonth = Table.AddColumn(MonthSort, "Year Month", each Date.ToText([Date], "yyyyMM", "en-US"), type text),
+				    IsoDate = Table.AddColumn(YearMonth, "ISO Date", each Date.ToText([Date], "yyyy-MM-dd", "en-US"), type text)
+				in
+				    IsoDate
+

@@ -1,0 +1,407 @@
+/// Track A quality metrics at one row per company and fiscal quarter, computed from normalized SEC facts.
+table Features
+	lineageTag: 53ef705e-a68f-4d0c-ab76-6c481856ce6f
+
+	/// Most recent fiscal period in the selected calendar range for a single company.
+	measure 'Feature Period End' = IF(HASONEVALUE('Company'[CIK]), MAX('Features'[Period End]))
+		formatString: yyyy-MM-dd
+		displayFolder: Observation
+		lineageTag: 0ae0324d-be3b-4abb-9e6b-e92a81bf302a
+
+	/// Filing provenance for that exact period, not an as-known-at-the-time guarantee.
+	measure 'Feature Filing Date' =
+			VAR _period = [Feature Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Features'[Filing Date]), KEEPFILTERS('Features'[Period End] = _period)))
+		formatString: yyyy-MM-dd
+		displayFolder: Observation
+		lineageTag: e086881e-cd2e-4777-afa1-91a30a9c49ae
+
+	/// Trailing four-quarter revenue at the latest period in scope, never a sum of overlapping TTM values.
+	measure 'Revenue TTM' =
+			VAR _period = [Feature Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Features'[Revenue TTM Value]), KEEPFILTERS('Features'[Period End] = _period)))
+		formatString: $#,##0
+		displayFolder: TTM
+		lineageTag: 36b7b299-b8e0-49a3-aea8-7707085e5a0f
+
+	measure 'Net Income TTM' =
+			VAR _period = [Feature Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Features'[Net Income TTM Value]), KEEPFILTERS('Features'[Period End] = _period)))
+		formatString: $#,##0
+		displayFolder: TTM
+		lineageTag: 996f5e6f-a8a9-4fd9-a450-d46c52fcb8e8
+
+	measure 'Operating Income TTM' =
+			VAR _period = [Feature Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Features'[Operating Income TTM Value]), KEEPFILTERS('Features'[Period End] = _period)))
+		formatString: $#,##0
+		displayFolder: TTM
+		lineageTag: 212eb4fb-a270-4ef0-9342-52fab992d2e8
+
+	measure 'Operating Cash Flow TTM' =
+			VAR _period = [Feature Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Features'[Operating Cash Flow TTM Value]), KEEPFILTERS('Features'[Period End] = _period)))
+		formatString: $#,##0
+		displayFolder: TTM
+		lineageTag: 90731a06-45a8-4700-8bde-a05087b91029
+
+	/// YoY TTM revenue growth at the selected latest period; blank at multi-company totals.
+	measure 'Revenue Growth' =
+			VAR _period = [Feature Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Features'[Revenue Trend Rolling 12 Months]), KEEPFILTERS('Features'[Period End] = _period)))
+		formatString: 0.00%
+		displayFolder: Growth
+		lineageTag: 67ab2366-15f4-4142-9a2f-379f59c38b55
+
+	measure 'Rule of 40' =
+			VAR _period = [Feature Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Features'[Rule of 40 Value]), KEEPFILTERS('Features'[Period End] = _period)))
+		formatString: 0.00
+		displayFolder: Quality
+		lineageTag: cf0c89d4-8c7f-4096-b69b-55f7dc2d6568
+
+	measure 'Gross Profitability' =
+			VAR _period = [Feature Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Features'[Gross Profitability Value]), KEEPFILTERS('Features'[Period End] = _period)))
+		formatString: 0.00%
+		displayFolder: Quality
+		lineageTag: 8d6c8333-d6d2-492d-8e64-7d935b08d819
+
+	/// Discrete FCF of the same latest quarter as all other screener features, not the sum across history.
+	measure 'Free Cash Flow' =
+			VAR _period = [Feature Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Features'[Free Cash Flow Value]), KEEPFILTERS('Features'[Period End] = _period)))
+		formatString: $#,##0
+		displayFolder: Cash flow
+		lineageTag: 659cf297-5d25-4e8e-97f5-5ab8803655ce
+
+	measure 'Free Cash Flow TTM' =
+			VAR _period = [Feature Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Features'[Free Cash Flow TTM Value]), KEEPFILTERS('Features'[Period End] = _period)))
+		formatString: $#,##0
+		displayFolder: Cash flow
+		lineageTag: 822acd5e-5cdf-4601-bec4-c2b5211613af
+
+	measure 'Free Cash Flow Margin' =
+			VAR _period = [Feature Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Features'[Free Cash Flow Margin Value]), KEEPFILTERS('Features'[Period End] = _period)))
+		formatString: 0.00%
+		displayFolder: Cash flow
+		lineageTag: ccaf4c31-8432-404e-987c-5a629ff38eba
+
+	measure 'Free Cash Flow Margin Trend' =
+			VAR _period = [Feature Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Features'[Free Cash Flow Margin Trend Value]), KEEPFILTERS('Features'[Period End] = _period)))
+		formatString: 0.00%
+		displayFolder: Cash flow
+		lineageTag: 7523a858-c231-458c-85a3-7071394fcf5c
+
+	measure 'Piotroski F-Score' =
+			VAR _period = [Feature Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Features'[Piotroski F-Score Value]), KEEPFILTERS('Features'[Period End] = _period)))
+		formatString: 0
+		displayFolder: Quality
+		lineageTag: e8fd0d5c-fcbf-4c74-af70-ac5f5c2ecda9
+
+	measure 'Net Share Issuance' =
+			VAR _period = [Feature Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Features'[Net Share Issuance Value]), KEEPFILTERS('Features'[Period End] = _period)))
+		formatString: 0.00%
+		displayFolder: Quality
+		lineageTag: e7eeacb9-9d08-439d-a73a-616a32cdd8ce
+
+	measure 'Return on Assets TTM' =
+			VAR _period = [Feature Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Features'[Return on Assets TTM Value]), KEEPFILTERS('Features'[Period End] = _period)))
+		formatString: 0.00%
+		displayFolder: Quality
+		lineageTag: b9a34478-69d9-4cb9-871e-7c010607594b
+
+	measure 'Return on Assets Volatility 12Q' =
+			VAR _period = [Feature Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Features'[Return on Assets Volatility 12Q Value]), KEEPFILTERS('Features'[Period End] = _period)))
+		formatString: 0.00%
+		displayFolder: Quality
+		lineageTag: 22352cf8-0db8-498f-80b3-2a62f45c344e
+
+	measure 'Revenue Acceleration' =
+			VAR _period = [Feature Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Features'[Revenue Acceleration Value]), KEEPFILTERS('Features'[Period End] = _period)))
+		formatString: 0.00%
+		displayFolder: Growth
+		lineageTag: f14d6cc8-9cfd-463b-aa22-48909b943b8e
+
+	measure 'Revenue Acceleration Gated' =
+			VAR _period = [Feature Period End]
+			RETURN IF(NOT ISBLANK(_period), CALCULATE(SELECTEDVALUE('Features'[Revenue Acceleration Gated Value]), KEEPFILTERS('Features'[Period End] = _period)))
+		formatString: 0.00%
+		displayFolder: Growth
+		lineageTag: c0d8508a-70d5-40c5-b0c8-81a3009f69aa
+
+	/// Trend measures: the value at each quarter on the axis, one series per company. Unlike the
+	/// screener measures above they are not pinned to one latest period, so they draw a line.
+	/// A quarter with no filed period stays blank; the rare bucket holding two period ends
+	/// resolves to the later one rather than dropping out of the line.
+	measure 'Revenue TTM by Quarter' =
+			VAR _period = MAX('Features'[Period End])
+			RETURN CALCULATE(SELECTEDVALUE('Features'[Revenue TTM Value]), KEEPFILTERS('Features'[Period End] = _period))
+		formatString: $#,##0
+		displayFolder: Trend by quarter
+		lineageTag: 70afb451-5641-40a6-825d-0d40f91005bc
+
+	measure 'Revenue Growth by Quarter' =
+			VAR _period = MAX('Features'[Period End])
+			RETURN CALCULATE(SELECTEDVALUE('Features'[Revenue Trend Rolling 12 Months]), KEEPFILTERS('Features'[Period End] = _period))
+		formatString: 0.00%
+		displayFolder: Trend by quarter
+		lineageTag: 72b1560d-a998-408e-b398-bea60055dd87
+
+	measure 'Free Cash Flow Margin by Quarter' =
+			VAR _period = MAX('Features'[Period End])
+			RETURN CALCULATE(SELECTEDVALUE('Features'[Free Cash Flow Margin Value]), KEEPFILTERS('Features'[Period End] = _period))
+		formatString: 0.00%
+		displayFolder: Trend by quarter
+		lineageTag: cdc1878b-a684-4fa2-90bc-d66143f13c93
+
+	measure 'Rule of 40 by Quarter' =
+			VAR _period = MAX('Features'[Period End])
+			RETURN CALCULATE(SELECTEDVALUE('Features'[Rule of 40 Value]), KEEPFILTERS('Features'[Period End] = _period))
+		formatString: #,##0.00
+		displayFolder: Trend by quarter
+		lineageTag: 25afa281-c8cc-4bce-94bc-5a5d384c280e
+
+	/// Company relationship key.
+	column CIK
+		dataType: string
+		isHidden
+		isAvailableInMdx: false
+		lineageTag: a85211cb-6d89-45b9-8dc1-616c659a10e4
+		summarizeBy: none
+		sourceColumn: cik
+
+	/// Quarter-end relationship date.
+	column 'Period End'
+		dataType: dateTime
+		isHidden
+		formatString: Short Date
+		lineageTag: 256eec94-a4e7-4dba-baa0-53e7c12c5f72
+		summarizeBy: none
+		sourceColumn: period_end
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column 'Calendar Date'
+		dataType: dateTime
+		isHidden
+		formatString: Long Date
+		lineageTag: 8c856391-9db5-4d00-a374-8e9fba7fcc82
+		summarizeBy: none
+		sourceColumn: calendar_date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	/// SEC filing date used as the watchlist event timestamp.
+	column 'Filing Date'
+		dataType: dateTime
+		formatString: yyyy-MM-dd
+		lineageTag: 98b58e34-d9f3-4de7-9caf-5158d4d41816
+		summarizeBy: none
+		sourceColumn: filing_date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	/// Revenue over the trailing four quarters.
+	column 'Revenue TTM Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: 6b0d445c-663b-493d-963e-27050dca042a
+		summarizeBy: sum
+		sourceColumn: revenue_ttm
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Net income over the trailing four quarters.
+	column 'Net Income TTM Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: d6379777-5f9f-483f-a11e-f330057e305b
+		summarizeBy: sum
+		sourceColumn: net_income_ttm
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Operating income over the trailing four quarters.
+	column 'Operating Income TTM Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: 97d02fc8-2145-4ad9-82f4-41d2c613c02f
+		summarizeBy: sum
+		sourceColumn: operating_income_ttm
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Operating cash flow over the trailing four quarters.
+	column 'Operating Cash Flow TTM Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: e5cc4b73-ac80-4910-8d85-911db5ca861c
+		summarizeBy: sum
+		sourceColumn: operating_cash_flow_ttm
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Year-over-year growth in trailing-twelve-month revenue.
+	column 'Revenue Trend Rolling 12 Months'
+		dataType: double
+		isHidden
+		formatString: 0.00%
+		lineageTag: c3cf8c74-fa18-48cc-b719-c04863e0ffd7
+		summarizeBy: sum
+		sourceColumn: revenue_trend_rolling_12_months
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Revenue growth percentage plus operating margin percentage.
+	column 'Rule of 40 Value'
+		dataType: double
+		isHidden
+		formatString: #,##0.00
+		lineageTag: d6c00205-426d-4573-a821-ff20e49b1981
+		summarizeBy: sum
+		sourceColumn: rule_of_40
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Trailing gross profit divided by average assets.
+	column 'Gross Profitability Value'
+		dataType: double
+		isHidden
+		formatString: 0.00%
+		lineageTag: d525bd38-b281-4744-80b5-fb9c6f561c52
+		summarizeBy: sum
+		sourceColumn: gross_profitability
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Quarterly operating cash flow less capital expenditure.
+	column 'Free Cash Flow Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: 627a6577-2763-4261-bbbf-3a6457c1a62e
+		summarizeBy: sum
+		sourceColumn: fcf
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Free cash flow over the trailing four quarters.
+	column 'Free Cash Flow TTM Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0
+		lineageTag: eb3b7ae9-807e-4377-9b9c-92ada9434c2e
+		summarizeBy: sum
+		sourceColumn: fcf_ttm
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Trailing free cash flow divided by trailing revenue.
+	column 'Free Cash Flow Margin Value'
+		dataType: double
+		isHidden
+		formatString: 0.00%
+		lineageTag: 9916876f-b41d-4926-b1d9-ac112eb5c56f
+		summarizeBy: sum
+		sourceColumn: fcf_margin
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Year-over-year change in free cash flow margin.
+	column 'Free Cash Flow Margin Trend Value'
+		dataType: double
+		isHidden
+		formatString: 0.00%
+		lineageTag: b563677a-1a44-48f7-a221-fcfae0f923c3
+		summarizeBy: sum
+		sourceColumn: fcf_margin_trend
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Quarterly updated quality score from zero to nine.
+	column 'Piotroski F-Score Value'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 49a76cbd-d31d-474c-8911-e0370f763c37
+		summarizeBy: none
+		sourceColumn: piotroski_f_score
+
+	/// Negative year-over-year growth in common shares; buybacks are positive.
+	column 'Net Share Issuance Value'
+		dataType: double
+		isHidden
+		formatString: 0.00%
+		lineageTag: 3313b2cd-c75b-470d-b1e3-6098ac14d250
+		summarizeBy: sum
+		sourceColumn: net_share_issuance
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Trailing net income divided by average assets.
+	column 'Return on Assets TTM Value'
+		dataType: double
+		isHidden
+		formatString: 0.00%
+		lineageTag: 6e4cde87-9472-4162-9f52-9f1f9c701d29
+		summarizeBy: sum
+		sourceColumn: roa_ttm
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Rolling twelve-quarter standard deviation of quarterly return on assets.
+	column 'Return on Assets Volatility 12Q Value'
+		dataType: double
+		isHidden
+		formatString: 0.00%
+		lineageTag: d6866558-2297-49e8-afc1-3a6a9304f880
+		summarizeBy: sum
+		sourceColumn: roa_volatility_12q
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Change in trailing revenue growth from the prior quarter.
+	column 'Revenue Acceleration Value'
+		dataType: double
+		isHidden
+		formatString: 0.00%
+		lineageTag: 73bc1883-7d21-4c9e-8113-2b51482c046e
+		summarizeBy: sum
+		sourceColumn: revenue_acceleration
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Revenue acceleration shown only when trailing gross margin is stable or rising.
+	column 'Revenue Acceleration Gated Value'
+		dataType: double
+		isHidden
+		formatString: 0.00%
+		lineageTag: d772a604-9a97-4e00-8c14-a746df7b9f48
+		summarizeBy: sum
+		sourceColumn: revenue_acceleration_gated
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Features = m
+		mode: import
+		source =
+				let
+				    Source = Parquet.Document(File.Contents("C:\code\playground\stock_analysis\data\modelled\quality_features\bulk_features.parquet")),
+				    Typed = Table.TransformColumnTypes(Source, {{"period_end", type date}, {"filing_date", type date}}),
+				    Calendar = Table.AddColumn(Typed, "calendar_date", each Date.EndOfQuarter(Date.AddDays([period_end], -15)), type date)
+				in
+				    Calendar
+

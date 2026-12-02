@@ -3,6 +3,7 @@ from __future__ import annotations
 import polars as pl
 
 from stock_analysis.features.add_trailing_twelve_months import avg4_expr, ttm_expr
+from stock_analysis.features.safe_ratio import safe_ratio
 
 
 def add_piotroski_f_score(basics: pl.DataFrame) -> pl.DataFrame:
@@ -39,11 +40,11 @@ def add_piotroski_f_score(basics: pl.DataFrame) -> pl.DataFrame:
     cost_of_revenue_ttm = ttm_expr("cost_of_revenue")
     avg_total_assets = avg4_expr("total_assets")
 
-    roa_ttm = net_income_ttm / avg_total_assets
-    leverage = pl.col("long_term_debt") / pl.col("total_assets")
-    current_ratio = pl.col("total_current_assets") / pl.col("total_current_liabilities")
-    gross_margin_ttm = (revenue_ttm - cost_of_revenue_ttm) / revenue_ttm
-    asset_turnover_ttm = revenue_ttm / avg_total_assets
+    roa_ttm = safe_ratio(net_income_ttm, avg_total_assets)
+    leverage = safe_ratio(pl.col("long_term_debt"), pl.col("total_assets"))
+    current_ratio = safe_ratio(pl.col("total_current_assets"), pl.col("total_current_liabilities"))
+    gross_margin_ttm = safe_ratio(revenue_ttm - cost_of_revenue_ttm, revenue_ttm)
+    asset_turnover_ttm = safe_ratio(revenue_ttm, avg_total_assets)
     shares = pl.col("common_shares_outstanding")
 
     profitability = (roa_ttm > 0).fill_null(False).cast(pl.Int8)

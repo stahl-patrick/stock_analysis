@@ -17,6 +17,7 @@ import polars as pl
 import pytest
 
 from stock_analysis.features import add_all_features
+from stock_analysis.features.safe_ratio import safe_ratio
 from stock_analysis.features.quality_gross_profitability import add_gross_profitability
 from stock_analysis.features.quality_fcf import add_fcf
 from stock_analysis.features.quality_piotroski_f_score import add_piotroski_f_score
@@ -128,6 +129,50 @@ def _shift4(values: list[float | None], i: int) -> float | None:
 LAST = N_QUARTERS - 1  # index 11, the row every test checks
 
 
+def test_zero_revenue_growth_is_null_without_dropping_rows(basics: pl.DataFrame) -> None:
+    from stock_analysis.features.add_revenue_trend_rolling_12_months import add_revenue_trend_rolling_12_months
+
+    result = add_revenue_trend_rolling_12_months(basics.with_columns(pl.lit(0.0).alias("revenue")))
+    assert result.height == basics.height
+    assert result["revenue_trend_rolling_12_months"].null_count() == basics.height
+
+
+def test_safe_ratio_preserves_signed_values_and_rejects_undefined() -> None:
+    values = pl.DataFrame({
+        "numerator": [6.0, -6.0, 6.0, 0.0, 1.0, float("inf"), 1.0, None, 1e308],
+        "denominator": [3.0, 3.0, -3.0, 0.0, 0.0, 1.0, float("inf"), 1.0, 1e-308],
+    })
+    assert values.select(safe_ratio(pl.col("numerator"), pl.col("denominator")))["numerator"].to_list() == [
+        2.0, -2.0, -2.0, None, None, None, None, None, None,
+    ]
+
+
+def test_zero_denominators_do_not_create_nonfinite_metrics_or_flags(basics: pl.DataFrame) -> None:
+    zeroed = basics.with_columns(pl.lit(0.0).alias(column) for column in (
+        "revenue", "total_assets", "total_liabilities", "common_shares_outstanding",
+        "inventory", "accounts_receivable", "depreciation_and_amortization", "total_current_liabilities",
+    ))
+    result = add_all_features(zeroed)
+    assert result.height == basics.height
+    numeric = [column for column, dtype in result.schema.items() if dtype.is_float()]
+    assert result.select(pl.any_horizontal([~pl.col(column).is_finite() for column in numeric]).any()).item() is False
+    for column in ("revenue_trend_rolling_12_months", "rule_of_40", "roa_ttm", "roa_volatility_12q",
+                   "fcf_margin", "fcf_margin_trend", "beneish_m_score", "altman_z_double_prime_score"):
+        assert result[column].null_count() == result.height
+    for column in ("sloan_accruals_flag", "dso_trend_flag", "beneish_m_score_flag",
+                   "altman_z_score_flag", "inventory_revenue_divergence_flag"):
+        assert result[column].to_list() == [False] * result.height
+
+
+def test_roa_window_recovers_after_zero_asset_observation() -> None:
+    basics = pl.DataFrame({"cik": ["0000000001"] * 24, "net_income": [10.0] * 24,
+                           "total_assets": [0.0] + [100.0] * 23})
+    result = add_roa_stability(basics)
+    assert result["roa_volatility_12q"][11] is None
+    assert result["roa_volatility_12q"][12] == pytest.approx(0.0)
+    assert result["roa_ttm"][12] == pytest.approx(0.4)
+
+
 def test_add_gross_profitability(basics: pl.DataFrame):
     result = add_gross_profitability(basics)
     expected = (_ttm(REVENUE, LAST) - _ttm(COST_OF_REVENUE, LAST)) / _avg4(TOTAL_ASSETS, LAST)
@@ -230,6 +275,29 @@ def test_add_beneish_m_score(basics: pl.DataFrame):
     # well below the -1.78 manipulation threshold and not flagged.
     assert result["beneish_m_score"][LAST] is not None
     assert result["beneish_m_score_flag"][LAST] is False
+
+
+@pytest.mark.parametrize(
+    ("add_feature", "metrics", "flag"),
+    [
+        (add_sloan_accruals, ["sloan_accruals"], "sloan_accruals_flag"),
+        (add_cfo_ni_divergence_trend, ["cfo_ni_divergence_count_8q"], "cfo_ni_divergence_flag"),
+        (add_dso_trend, ["dso", "dso_trend"], "dso_trend_flag"),
+        (add_beneish_m_score, ["beneish_m_score"], "beneish_m_score_flag"),
+    ],
+)
+def test_financial_sector_excluded_from_red_flags(basics, add_feature, metrics, flag):
+    inputs = basics.with_columns(
+        (pl.col("net_income") - pl.col("total_assets")).alias("operating_cash_flow"),
+        pl.lit(100.0).alias("revenue"),
+    )
+    nonfinancial = add_feature(inputs)
+    assert nonfinancial[flag][LAST] is True
+    financial = add_feature(inputs.with_columns(pl.lit(True).alias("is_financial")))
+    assert financial.height == nonfinancial.height
+    for column in [*metrics, flag]:
+        assert financial[column].null_count() == financial.height
+        assert financial.schema[column] == nonfinancial.schema[column]
 
 
 def test_add_altman_z_score(basics: pl.DataFrame):

@@ -2,8 +2,12 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from collections.abc import Set
+from contextlib import ExitStack
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
+from functools import partial
+from multiprocessing import get_context
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +16,12 @@ import pyarrow.parquet as pq
 from edgar.entity.models import FinancialFact
 from edgar.standardization import get_synonym_groups
 from edgar.ttm import TTMCalculator
+
+from stock_analysis.basics.fiscal_coordinates import (
+    anchor_period_end,
+    derive_fiscal_coordinates,
+    derive_fiscal_year_end_month,
+)
 
 
 _SUPPORTED_FORMS = {"10-K", "10-K/A", "10-Q", "10-Q/A"}
@@ -44,14 +54,17 @@ _INSTANT_METRICS = (
 )
 _MIN_COMMON_QUARTERS = 4
 
-# No built-in synonym group for goodwill impairment; register one so the bulk
-# pipeline can look it up like any other optional flow metric.
-get_synonym_groups().register_group(
-    name="goodwill_impairment",
-    synonyms=["GoodwillImpairmentLoss", "GoodwillAndIntangibleAssetImpairment"],
-    description="Goodwill impairment loss",
-    category="income_statement",
-)
+
+def _ensure_custom_synonym_groups(synonym_groups: Any) -> None:
+    """Register project-specific synonym groups idempotently at extraction time."""
+    if synonym_groups.get_group("goodwill_impairment") is None:
+        synonym_groups.register_group(
+            name="goodwill_impairment",
+            synonyms=["GoodwillImpairmentLoss", "GoodwillAndIntangibleAssetImpairment"],
+            description="Goodwill impairment loss",
+            category="income_statement",
+        )
+
 
 # Matches the per-submission `basics` schema (see basics_modelling.ipynb) so both
 # pipelines can feed the same `src/stock_analysis/features/` functions.
@@ -59,19 +72,15 @@ _BASICS_SCHEMA = pa.schema(
     [
         ("submission_number", pa.string()),
         ("cik", pa.string()),
-        ("company_name", pa.string()),
-        ("company_ticker", pa.string()),
         ("form", pa.string()),
         ("is_amendment", pa.bool_()),
         ("filing_date", pa.date32()),
-        ("period_of_report", pa.string()),
         ("period_end", pa.date32()),
         ("fiscal_year", pa.int32()),
         ("fiscal_quarter", pa.int8()),
         ("calendar_quarter", pa.int8()),
         ("fiscal_period", pa.string()),
         ("calendar_period", pa.string()),
-        ("has_xbrl_financials", pa.bool_()),
         ("revenue", pa.float64()),
         ("net_income", pa.float64()),
         ("operating_income", pa.float64()),
@@ -115,6 +124,7 @@ def extract_bulk_company_basics(
     ticker_reference_path: Path | None = None,
     publicly_traded_only: bool = True,
     diagnostics_path: Path | None = None,
+    workers: int = 1,
 ) -> BulkExtractionSummary:
     """Build the bulk `basics` frame from the SEC bulk Company Facts snapshot.
 
@@ -127,7 +137,11 @@ def extract_bulk_company_basics(
     `diagnostics_path` is the directory for the concept-inventory parquet and the
     run summary json (parsing diagnostics, not part of the `basics` data model).
     Defaults to `output_path`'s own directory if not given.
+    `workers` controls independent company extraction processes; 1 runs serially.
+    Writing and diagnostic aggregation remain in the parent process.
     """
+    if workers < 1:
+        raise ValueError("workers must be at least 1")
     company_facts_path = company_facts_path.expanduser().resolve()
     output_path = output_path.expanduser().resolve()
     if ticker_reference_path is None:
@@ -154,10 +168,13 @@ def extract_bulk_company_basics(
         excluded_source_files = len(all_source_files) - len(source_files)
 
     synonym_groups = get_synonym_groups()
-    metric_concepts = {
-        metric: list(synonym_groups.get_group(metric).synonyms)
-        for metric in (*_FLOW_METRICS, *_OPTIONAL_FLOW_METRICS, *_INSTANT_METRICS)
-    }
+    _ensure_custom_synonym_groups(synonym_groups)
+    metric_concepts = {}
+    for metric in (*_FLOW_METRICS, *_OPTIONAL_FLOW_METRICS, *_INSTANT_METRICS):
+        group = synonym_groups.get_group(metric)
+        if group is None:
+            raise ValueError(f"EdgarTools has no synonym group for {metric!r}")
+        metric_concepts[metric] = list(group.synonyms)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     temporary_output_path = output_path.with_suffix(output_path.suffix + ".tmp")
@@ -177,22 +194,19 @@ def extract_bulk_company_basics(
     rows_written = 0
     row_buffer: list[dict[str, Any]] = []
 
-    with pq.ParquetWriter(temporary_output_path, _BASICS_SCHEMA, compression="zstd") as writer:
-        for source_path in source_files:
-            try:
-                payload = json.loads(source_path.read_text())
-            except (OSError, json.JSONDecodeError):
-                skip_reasons["invalid_json"] += 1
-                continue
-
-            source_cik = int(source_path.stem.removeprefix("CIK"))
-            payload.setdefault("cik", source_cik)
-            _update_concept_inventory(payload, concept_company_counts, concept_fact_counts)
-            rows, skip_reason = _extract_company_basics_rows(
-                payload=payload,
-                ticker=ticker_by_cik.get(source_cik),
-                metric_concepts=metric_concepts,
-            )
+    extract_source = partial(_extract_source_file, metric_concepts=metric_concepts)
+    with ExitStack() as stack:
+        if workers == 1 or not source_files:
+            results = map(extract_source, source_files)
+        else:
+            pool = stack.enter_context(get_context("spawn").Pool(processes=workers))
+            results = pool.imap(extract_source, source_files, chunksize=1)
+        writer = stack.enter_context(
+            pq.ParquetWriter(temporary_output_path, _BASICS_SCHEMA, compression="zstd")
+        )
+        for rows, skip_reason, company_counts, fact_counts in results:
+            concept_company_counts.update(company_counts)
+            concept_fact_counts.update(fact_counts)
             if not rows:
                 skip_reasons[skip_reason or "no_usable_facts"] += 1
                 continue
@@ -228,9 +242,29 @@ def extract_bulk_company_basics(
     return summary
 
 
+def _extract_source_file(
+    source_path: Path,
+    metric_concepts: dict[str, list[str]],
+) -> tuple[
+    list[dict[str, Any]],
+    str | None,
+    Counter[tuple[str, str, str]],
+    Counter[tuple[str, str, str]],
+]:
+    company_counts: Counter[tuple[str, str, str]] = Counter()
+    fact_counts: Counter[tuple[str, str, str]] = Counter()
+    try:
+        payload = json.loads(source_path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return [], "invalid_json", company_counts, fact_counts
+    payload.setdefault("cik", int(source_path.stem.removeprefix("CIK")))
+    _update_concept_inventory(payload, company_counts, fact_counts)
+    rows, skip_reason = _extract_company_basics_rows(payload, metric_concepts)
+    return rows, skip_reason, company_counts, fact_counts
+
+
 def _extract_company_basics_rows(
     payload: dict[str, Any],
-    ticker: str | None,
     metric_concepts: dict[str, list[str]],
 ) -> tuple[list[dict[str, Any]], str | None]:
     quarterized: dict[str, dict[date, FinancialFact]] = {}
@@ -263,12 +297,11 @@ def _extract_company_basics_rows(
 
     fiscal_year_end_month = _fiscal_year_end_month(payload, metric_concepts["revenue"])
     cik = str(payload.get("cik", "")).zfill(10)
-    company_name = str(payload.get("entityName", ""))
     rows: list[dict[str, Any]] = []
 
     for period_end in common_dates:
-        fiscal_year, fiscal_quarter = _fiscal_coordinates(period_end, fiscal_year_end_month)
-        calendar_anchor = date.fromordinal(period_end.toordinal() - 15)
+        fiscal_year, fiscal_quarter = derive_fiscal_coordinates(period_end, fiscal_year_end_month)
+        calendar_anchor = anchor_period_end(period_end)
         calendar_quarter = (calendar_anchor.month - 1) // 3 + 1
 
         # Provenance (submission_number/form/filing_date/is_amendment) is taken from
@@ -277,25 +310,27 @@ def _extract_company_basics_rows(
         # so this is a representative, not exhaustive, attribution.
         revenue_fact = quarterized["revenue"][period_end]
 
+        total_assets = instant_values["total_assets"].get(period_end)
+        total_liabilities = instant_values["total_liabilities"].get(period_end)
+        stockholders_equity = instant_values["stockholders_equity"].get(period_end)
+        if total_liabilities is None and total_assets is not None and stockholders_equity is not None:
+            total_liabilities = total_assets - stockholders_equity
+
         rows.append(
             {
                 "submission_number": revenue_fact.accession or None,
                 "cik": cik,
-                "company_name": company_name,
-                "company_ticker": ticker,
                 "form": revenue_fact.form_type or None,
                 "is_amendment": bool(
                     revenue_fact.form_type and revenue_fact.form_type.endswith("/A")
                 ),
                 "filing_date": revenue_fact.filing_date,
-                "period_of_report": period_end.isoformat(),
                 "period_end": period_end,
                 "fiscal_year": fiscal_year,
                 "fiscal_quarter": fiscal_quarter,
                 "calendar_quarter": calendar_quarter,
                 "fiscal_period": f"{fiscal_year}{fiscal_quarter:02d}",
                 "calendar_period": f"{calendar_anchor.year}{calendar_quarter:02d}",
-                "has_xbrl_financials": True,
                 "revenue": revenue_fact.numeric_value,
                 "net_income": quarterized["net_income"][period_end].numeric_value,
                 "operating_income": quarterized["operating_income"][period_end].numeric_value,
@@ -307,9 +342,9 @@ def _extract_company_basics_rows(
                 ),
                 "capex": _optional_value(quarterized["capex"], period_end),
                 "goodwill_impairment": _optional_value(quarterized["goodwill_impairment"], period_end),
-                "total_assets": instant_values["total_assets"].get(period_end),
-                "total_liabilities": instant_values["total_liabilities"].get(period_end),
-                "stockholders_equity": instant_values["stockholders_equity"].get(period_end),
+                "total_assets": total_assets,
+                "total_liabilities": total_liabilities,
+                "stockholders_equity": stockholders_equity,
                 "total_current_assets": instant_values["total_current_assets"].get(period_end),
                 "total_current_liabilities": instant_values["total_current_liabilities"].get(period_end),
                 "accounts_receivable": instant_values["accounts_receivable"].get(period_end),
@@ -351,7 +386,7 @@ def _quarterize_metric(payload: dict[str, Any], concepts: list[str]) -> dict[dat
                 (existing[1].filing_date or date.min),
                 -existing[0],
             ) if existing else None
-            if existing is None or candidate_key > existing_key:
+            if existing_key is None or candidate_key > existing_key:
                 quarterized[fact.period_end] = (priority, fact)
 
     return {period_end: item[1] for period_end, item in quarterized.items()}
@@ -361,7 +396,7 @@ def _align_instant_metric(
     payload: dict[str, Any],
     concepts: list[str],
     target_dates: set[date],
-    allowed_units: set[str] = frozenset({"USD"}),
+    allowed_units: Set[str] = frozenset({"USD"}),
 ) -> dict[date, float]:
     """Pick the best instant (point-in-time) fact for each target period_end.
 
@@ -382,16 +417,20 @@ def _align_instant_metric(
                 (existing[1].filing_date or date.min),
                 -existing[0],
             ) if existing else None
-            if existing is None or candidate_key > existing_key:
+            if existing_key is None or candidate_key > existing_key:
                 best[fact.period_end] = (priority, fact)
 
-    return {period_end: item[1].numeric_value for period_end, item in best.items()}
+    return {
+        period_end: value
+        for period_end, (_, fact) in best.items()
+        if (value := fact.numeric_value) is not None
+    }
 
 
 def _read_concept_facts(
     facts_by_taxonomy: dict[str, Any],
     concept: str,
-    allowed_units: set[str] = frozenset({"USD"}),
+    allowed_units: Set[str] = frozenset({"USD"}),
 ) -> list[FinancialFact]:
     output: list[FinancialFact] = []
     for taxonomy, taxonomy_facts in facts_by_taxonomy.items():
@@ -409,43 +448,37 @@ def _read_concept_facts(
                 if not isinstance(value, (int, float)) or period_end is None:
                     continue
                 period_start = _parse_date(record.get("start"))
-                output.append(
-                    FinancialFact(
-                        concept=f"{taxonomy}:{concept}",
-                        taxonomy=taxonomy,
-                        label=str(concept_data.get("label", concept)),
-                        value=value,
-                        numeric_value=float(value),
-                        unit=unit,
-                        period_start=period_start,
-                        period_end=period_end,
-                        period_type="duration" if period_start else "instant",
-                        fiscal_year=int(record.get("fy") or 0),
-                        fiscal_period=str(record.get("fp") or ""),
-                        filing_date=_parse_date(record.get("filed")),
-                        form_type=str(record.get("form") or ""),
-                        accession=str(record.get("accn") or ""),
-                    )
+                filing_date = _parse_date(record.get("filed"))
+                fact = FinancialFact(
+                    concept=f"{taxonomy}:{concept}",
+                    taxonomy=taxonomy,
+                    label=str(concept_data.get("label", concept)),
+                    value=value,
+                    numeric_value=float(value),
+                    unit=unit,
+                    period_start=period_start,
+                    period_end=period_end,
+                    period_type="duration" if period_start else "instant",
+                    fiscal_year=int(record.get("fy") or 0),
+                    fiscal_period=str(record.get("fp") or ""),
+                    form_type=str(record.get("form") or ""),
+                    accession=str(record.get("accn") or ""),
                 )
+                if filing_date is not None:
+                    fact.filing_date = filing_date
+                output.append(fact)
     return output
 
 
 def _fiscal_year_end_month(payload: dict[str, Any], revenue_concepts: list[str]) -> int:
-    months: Counter[int] = Counter()
     facts_by_taxonomy = payload.get("facts", {})
-    for concept in revenue_concepts:
-        for fact in _read_concept_facts(facts_by_taxonomy, concept):
-            if fact.fiscal_period == "FY" and fact.period_end:
-                months[fact.period_end.month] += 1
-    return months.most_common(1)[0][0] if months else 12
-
-
-def _fiscal_coordinates(period_end: date, fiscal_year_end_month: int) -> tuple[int, int]:
-    anchor = date.fromordinal(period_end.toordinal() - 15)
-    months_after_year_end = (anchor.month - fiscal_year_end_month) % 12
-    fiscal_quarter = 4 if months_after_year_end == 0 else round(months_after_year_end / 3)
-    fiscal_year = anchor.year + int(fiscal_year_end_month != 12 and anchor.month > fiscal_year_end_month)
-    return fiscal_year, fiscal_quarter
+    period_ends = [
+        fact.period_end
+        for concept in revenue_concepts
+        for fact in _read_concept_facts(facts_by_taxonomy, concept)
+        if fact.fiscal_period == "FY"
+    ]
+    return derive_fiscal_year_end_month(period_ends)
 
 
 def _is_contiguous_quarter_window(periods: list[date]) -> bool:

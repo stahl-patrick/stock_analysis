@@ -12,6 +12,7 @@ dependencies = [
     "pandas",
     "polars",
     "pyarrow",
+    "python-dotenv",
 ]
 
 [project.optional-dependencies]

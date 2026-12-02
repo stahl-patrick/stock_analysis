@@ -1,8 +1,150 @@
 {
   "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/page/2.1.0/schema.json",
   "name": "cf652b6304b87be83c1a",
-  "displayName": "Page 1",
+  "displayName": "Growth trends",
   "displayOption": "FitToPage",
-  "height": 720,
-  "width": 1280
+  "height": 1080,
+  "width": 1600,
+  "visualInteractions": [
+    {
+      "source": "trend_revenue_ttm",
+      "target": "trend_revenue_growth",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_revenue_ttm",
+      "target": "trend_fcf_ttm",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_revenue_ttm",
+      "target": "trend_rule_of_40",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_revenue_ttm",
+      "target": "company_selector",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_revenue_ttm",
+      "target": "year_selector",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_revenue_ttm",
+      "target": "nasdaq_selector",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_revenue_ttm",
+      "target": "nyse_selector",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_revenue_growth",
+      "target": "trend_revenue_ttm",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_revenue_growth",
+      "target": "trend_fcf_ttm",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_revenue_growth",
+      "target": "trend_rule_of_40",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_revenue_growth",
+      "target": "company_selector",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_revenue_growth",
+      "target": "year_selector",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_revenue_growth",
+      "target": "nasdaq_selector",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_revenue_growth",
+      "target": "nyse_selector",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_fcf_ttm",
+      "target": "trend_revenue_ttm",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_fcf_ttm",
+      "target": "trend_revenue_growth",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_fcf_ttm",
+      "target": "trend_rule_of_40",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_fcf_ttm",
+      "target": "company_selector",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_fcf_ttm",
+      "target": "year_selector",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_fcf_ttm",
+      "target": "nasdaq_selector",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_fcf_ttm",
+      "target": "nyse_selector",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_rule_of_40",
+      "target": "trend_revenue_ttm",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_rule_of_40",
+      "target": "trend_revenue_growth",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_rule_of_40",
+      "target": "trend_fcf_ttm",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_rule_of_40",
+      "target": "company_selector",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_rule_of_40",
+      "target": "year_selector",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_rule_of_40",
+      "target": "nasdaq_selector",
+      "type": "NoFilter"
+    },
+    {
+      "source": "trend_rule_of_40",
+      "target": "nyse_selector",
+      "type": "NoFilter"
+    }
+  ]
 }

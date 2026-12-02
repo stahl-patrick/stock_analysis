@@ -3,6 +3,7 @@ from __future__ import annotations
 import polars as pl
 
 from stock_analysis.features.add_trailing_twelve_months import ttm_expr
+from stock_analysis.features.safe_ratio import safe_ratio
 
 
 def add_revenue_trend_rolling_12_months(basics: pl.DataFrame) -> pl.DataFrame:
@@ -16,7 +17,7 @@ def add_revenue_trend_rolling_12_months(basics: pl.DataFrame) -> pl.DataFrame:
     """
     revenue_ttm = ttm_expr("revenue")
     return basics.with_columns(
-        (revenue_ttm / revenue_ttm.shift(4).over("cik") - 1).alias(
+        (safe_ratio(revenue_ttm, revenue_ttm.shift(4).over("cik")) - 1).alias(
             "revenue_trend_rolling_12_months"
         )
     )

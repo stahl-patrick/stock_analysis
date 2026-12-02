@@ -1,55 +1,53 @@
 # `watchlist`
 
-The monitoring set: companies screened out of the bulk feature panel for "live" follow-up.
-One row per selected company, each with a **reason** and the **event date** that put it there.
-Built from the `quality_features` (Track A) + `red_flags` (Track B) bulk fact tables joined to
-the [companies dimension](companies.md). Produced by
-[build_watchlist()](../../src/stock_analysis/watchlist/build_watchlist.py) →
-[notebooks/build_watchlist.ipynb](../../notebooks/build_watchlist.ipynb) →
+The live monitoring set produced from the latest bulk quality facts, Track B red flags, current
+market snapshot, and companies dimension. It is written by
+[`build_watchlist()`](../../src/stock_analysis/watchlist/build_watchlist.py) through
+[`build_watchlist.ipynb`](../../notebooks/build_watchlist.ipynb) to
 `data/modelled/watchlist/watchlist.parquet`.
 
-It sits between the bulk research surface and the per-name pipelines: the bulk screen flags
-the top companies here, and this list drives the ownership seeding
-([refresh_ownership.ipynb](../../notebooks/refresh_ownership.ipynb)) and the dashboard's
-monitoring layer.
+The grain is **one row per `(strategy, cik)`**. The notebook publishes up to 100 eligible,
+non-vetoed companies for each fixed strategy. Ownership refresh deduplicates CIKs before fetching
+filings, so a company selected by both strategies is processed once.
 
-## Scoring — placeholder
+## Fixed strategies
 
-Selection ranks the **latest quarter per company** by `watchlist_score`, currently a
-**placeholder**: the mean of cross-sectional percentile ranks of the Track A quality signals
-(`gross_profitability`, `fcf_margin`, `piotroski_f_score`, `roa_ttm`, `revenue_acceleration`),
-top `top_n` (default 100) kept. Two-track doctrine is preserved — only quality signals feed
-the score; Track B red flags are surfaced alongside, never blended in.
+All inputs are ranked within sector on a common `strategy_date`; missing sector uses `Unknown`.
+Ranks are higher-is-better percentiles. Score ties are resolved by CIK.
 
-When the latest market snapshot is supplied, the company must also pass the implemented universe floors:
-close at least `$5`, market cap at least `$300M`, and trailing 63-session median dollar volume at
-least `$1M`. These are screening gates only; MA200 and momentum are carried as separate signals
-and are not blended into the placeholder quality score.
+| Strategy | Definition | Eligibility |
+|---|---|---|
+| `quality` | Gross profitability 25%, FCF margin 25%, Piotroski F-score 20%, ROA TTM 20%, revenue acceleration 10%. | At least 3 of 5 inputs. Missing remaining inputs receive neutral percentile 0.5. |
+| `qvm` | Quality block 50%, FCF yield 25%, 12-1 price momentum 25%. | Quality eligible and both value and momentum present. |
 
-> This score is **not validated signal**. Defining and backtesting real scorings from the
-> feature set is tracked in [../roadmap/todos.md](../roadmap/todos.md) (TODO — watchlist
-> scorings). Treat `reason` as a placeholder until then.
+Track B remains outside both scores. Any applicable true red flag sets `forensic_veto=true` and
+removes the company from the live output. MA200 is carried as context only and is not blended into
+either score.
+
+Before scoring, the current market snapshot must pass close at least `$5`, market cap at least
+`$300M`, and trailing 63-session median dollar volume at least `$1M`.
+Older prices remain eligible but are flagged relative to the newest available market date.
+This does not detect an entirely outdated market dataset.
 
 ## Schema
 
 | Attribute | Description |
 |---|---|
-| `cik`, `company_ticker`, `company_name` | Company identity. |
-| `sector` | SIC-division sector (from `add_company_sector`). |
-| `watchlist_score` | Placeholder composite quality score in (0, 1]; higher is better. |
-| `score_rank` | 1-based rank by `watchlist_score` (1 = best). |
-| `reason` | Why the company is on the list. Currently a placeholder string; becomes a real, per-signal rationale once scorings are defined. |
-| `red_flags` | Comma-separated active Track B `*_flag` columns at `asof_period_end` (empty if none) — lets the dashboard raise red flags on a monitored name. |
-| `red_flag_count` | Number of active red flags. |
-| `gross_profitability`, `fcf_margin`, `piotroski_f_score`, `roa_ttm`, `revenue_acceleration` | The quality inputs behind the score, carried for at-a-glance inspection. |
-| `trade_date`, `close`, `market_cap`, `fcf_yield` | Filing-date-aligned market value inputs. |
-| `median_dollar_volume_63d` | Liquidity filter input. |
-| `moving_average_200d`, `above_moving_average_200d`, `momentum_12_1_price_return` | Market trend/momentum signals; not included in the placeholder score. |
-| `asof_period_end` | Fiscal period of the latest quarter used. |
-| `event_date` | Filing date of that quarter — the "date of the event" that triggered/refreshed the entry. |
-| `flagged_at` | Date this watchlist was produced (stamped by the notebook, not the pure function). |
+| `strategy`, `cik` | Composite key: `quality` or `qvm`, plus company CIK. |
+| `company_ticker`, `company_name`, `sector` | Display identity from the companies dimension. |
+| `strategy_date` | Common date used for the sector cross-section. |
+| `watchlist_score`, `score_rank` | Fixed strategy score and deterministic one-based rank within strategy. |
+| `quality_score`, `value_score`, `momentum_score` | Strategy blocks; value and momentum are null for Quality. |
+| `reason` | Per-signal rationale showing the leading Quality percentiles or all three QVM blocks. |
+| `red_flags`, `red_flag_count`, `forensic_veto` | Active Track B flags. Published rows have no veto, but the fields preserve the rule explicitly. |
+| `gross_profitability`, `fcf_margin`, `piotroski_f_score`, `roa_ttm`, `revenue_acceleration` | Raw Quality inputs. |
+| `trade_date`, `close`, `market_cap`, `market_cap_shares_date`, `fcf_yield` | Current market/value context. |
+| `source`, `adjustment`, `technical_adjustment` | Price and technical-indicator provenance. |
+| `market_data_reference_date`, `market_data_is_stale` | Newest available market date and whether this company's price is older. |
+| `median_dollar_volume_63d`, `moving_average_200d`, `above_moving_average_200d`, `momentum_12_1_price_return` | Liquidity, trend, and momentum context. |
+| `asof_period_end`, `event_date` | Latest fiscal period and its filing date. |
+| `flagged_at` | Date the notebook produced the dataset. |
 
-The dashboard uses the star schema: the `quality_features` + `red_flags` bulk fact tables (all
-~2,600 traded companies, every indicator — the view/filter base) joined to the
-[companies dimension](companies.md), plus this `watchlist` (the selected names with reasons and
-red flags on top). Join back on `cik` + `period_end` for full detail.
+These are comparative research scores, not validated investment recommendations. See
+[`watchlist-backtest.md`](../strategies/watchlist-backtest.md) for the historical methodology and
+bias limitations.

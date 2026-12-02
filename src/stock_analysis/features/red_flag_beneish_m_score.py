@@ -3,6 +3,7 @@ from __future__ import annotations
 import polars as pl
 
 from stock_analysis.features.add_trailing_twelve_months import ttm_expr
+from stock_analysis.features.safe_ratio import safe_ratio
 
 
 def add_beneish_m_score(basics: pl.DataFrame) -> pl.DataFrame:
@@ -20,9 +21,11 @@ def add_beneish_m_score(basics: pl.DataFrame) -> pl.DataFrame:
     SG&A separately), which will null the whole score for those company-periods —
     this is expected/documented, not a bug.
 
+    Financial companies have a null score and flag.
     Requires: `revenue`, `cost_of_revenue`, `sga_expense`, `depreciation_and_amortization`,
     `operating_cash_flow`, `net_income`, `accounts_receivable`, `total_current_assets`,
-    `property_plant_equipment`, `total_assets`, `total_current_liabilities`, `long_term_debt`.
+    `property_plant_equipment`, `total_assets`, `total_current_liabilities`, `long_term_debt`,
+    `is_financial`.
     """
     sales_ttm = ttm_expr("revenue")
     sales_ttm_prior = sales_ttm.shift(4).over("cik")
@@ -49,45 +52,48 @@ def add_beneish_m_score(basics: pl.DataFrame) -> pl.DataFrame:
     long_term_debt_prior = long_term_debt.shift(4).over("cik")
 
     # DSRI: Days' Sales in Receivables Index
-    dsri = (receivables / sales_ttm) / (receivables_prior / sales_ttm_prior)
+    dsri = safe_ratio(safe_ratio(receivables, sales_ttm), safe_ratio(receivables_prior, sales_ttm_prior))
 
     # GMI: Gross Margin Index (prior margin / current margin; >1 = margin deteriorated)
-    gross_margin = (sales_ttm - cogs_ttm) / sales_ttm
-    gross_margin_prior = (sales_ttm_prior - cogs_ttm_prior) / sales_ttm_prior
-    gmi = gross_margin_prior / gross_margin
+    gross_margin = safe_ratio(sales_ttm - cogs_ttm, sales_ttm)
+    gross_margin_prior = safe_ratio(sales_ttm_prior - cogs_ttm_prior, sales_ttm_prior)
+    gmi = safe_ratio(gross_margin_prior, gross_margin)
 
     # AQI: Asset Quality Index (approximated using current assets + PP&E only; no
     # short-term investments column is available in `basics`, a documented simplification)
-    aqi_t = 1 - (current_assets + ppe) / total_assets
-    aqi_prior = 1 - (current_assets_prior + ppe_prior) / total_assets_prior
-    aqi = aqi_t / aqi_prior
+    aqi_t = 1 - safe_ratio(current_assets + ppe, total_assets)
+    aqi_prior = 1 - safe_ratio(current_assets_prior + ppe_prior, total_assets_prior)
+    aqi = safe_ratio(aqi_t, aqi_prior)
 
     # SGI: Sales Growth Index
-    sgi = sales_ttm / sales_ttm_prior
+    sgi = safe_ratio(sales_ttm, sales_ttm_prior)
 
     # DEPI: Depreciation Index (prior depreciation rate / current depreciation rate)
-    dep_rate_t = dep_ttm / (dep_ttm + ppe)
-    dep_rate_prior = dep_ttm_prior / (dep_ttm_prior + ppe_prior)
-    depi = dep_rate_prior / dep_rate_t
+    dep_rate_t = safe_ratio(dep_ttm, dep_ttm + ppe)
+    dep_rate_prior = safe_ratio(dep_ttm_prior, dep_ttm_prior + ppe_prior)
+    depi = safe_ratio(dep_rate_prior, dep_rate_t)
 
     # SGAI: SG&A Index
-    sgai_t = sga_ttm / sales_ttm
-    sgai_prior = sga_ttm_prior / sales_ttm_prior
-    sgai = sgai_t / sgai_prior
+    sgai_t = safe_ratio(sga_ttm, sales_ttm)
+    sgai_prior = safe_ratio(sga_ttm_prior, sales_ttm_prior)
+    sgai = safe_ratio(sgai_t, sgai_prior)
 
     # LVGI: Leverage Index
-    lvgi_t = (current_liabilities + long_term_debt) / total_assets
-    lvgi_prior = (current_liabilities_prior + long_term_debt_prior) / total_assets_prior
-    lvgi = lvgi_t / lvgi_prior
+    lvgi_t = safe_ratio(current_liabilities + long_term_debt, total_assets)
+    lvgi_prior = safe_ratio(current_liabilities_prior + long_term_debt_prior, total_assets_prior)
+    lvgi = safe_ratio(lvgi_t, lvgi_prior)
 
     # TATA: Total Accruals to Total Assets
-    tata = (ni_ttm - cfo_ttm) / total_assets
+    tata = safe_ratio(ni_ttm - cfo_ttm, total_assets)
 
     beneish_m_score = (
         -4.84 + 0.920 * dsri + 0.528 * gmi + 0.404 * aqi + 0.892 * sgi
         + 0.115 * depi - 0.172 * sgai + 4.679 * tata - 0.327 * lvgi
     )
+    in_scope = ~pl.col("is_financial")
     return basics.with_columns(
-        beneish_m_score.alias("beneish_m_score"),
-        (beneish_m_score > -1.78).fill_null(False).alias("beneish_m_score_flag"),
+        pl.when(in_scope).then(beneish_m_score).alias("beneish_m_score"),
+        pl.when(in_scope)
+        .then((beneish_m_score > -1.78).fill_null(False))
+        .alias("beneish_m_score_flag"),
     )

@@ -1,0 +1,229 @@
+/// Daily OHLCV for one selected primary stock series per CIK.
+table 'Stock Quotations'
+	lineageTag: 99171d31-d635-431b-aef7-ff5bf68f26cf
+
+	/// Last trading close within the selected dates for one company. Never sums prices across days or companies.
+	measure 'Closing Price' =
+			VAR _date = MAX('Stock Quotations'[Trade Date])
+			RETURN IF(
+				HASONEVALUE('Company'[CIK]),
+				CALCULATE(SELECTEDVALUE('Stock Quotations'[Close Value]), KEEPFILTERS('Stock Quotations'[Trade Date] = _date))
+			)
+		formatString: $#,##0.00
+		displayFolder: Quotation
+		lineageTag: c9762048-bff9-495c-8794-993226687496
+
+	/// Exact filing-date marker on the daily chart. No marker when that date has no quotation.
+	measure 'Filing Price Marker' =
+			VAR _filings = CALCULATE(
+				COUNTROWS('Basic Metrics'),
+				USERELATIONSHIP('Date'[Date], 'Basic Metrics'[Filing Date])
+			)
+			RETURN IF(HASONEVALUE('Date'[Date]) && _filings > 0, [Closing Price])
+		formatString: $#,##0.00
+		displayFolder: Filing comparison
+		lineageTag: 85edd65d-f646-436a-9dae-ffc84410748c
+
+	/// Last trading day strictly before one selected filing, at most seven calendar days old.
+	measure 'Prior Trading Date' =
+			VAR _filing = SELECTEDVALUE('Basic Metrics'[Filing Date])
+			VAR _company = SELECTEDVALUE('Basic Metrics'[CIK])
+			RETURN IF(
+				COUNTROWS('Basic Metrics') = 1 && NOT ISBLANK(_filing),
+				CALCULATE(
+					MAX('Stock Quotations'[Trade Date]),
+					REMOVEFILTERS('Date'),
+					TREATAS({_company}, 'Stock Quotations'[CIK]),
+					'Stock Quotations'[Trade Date] < _filing,
+					'Stock Quotations'[Trade Date] >= _filing - 7
+				)
+			)
+		formatString: yyyy-MM-dd
+		displayFolder: Filing comparison
+		lineageTag: 8f4fe4ec-29b7-459f-af3f-f89af103f9e9
+
+	measure 'Prior Close' =
+			VAR _date = [Prior Trading Date]
+			VAR _company = SELECTEDVALUE('Basic Metrics'[CIK])
+			RETURN IF(
+				NOT ISBLANK(_date),
+				CALCULATE(
+					SELECTEDVALUE('Stock Quotations'[Close Value]),
+					REMOVEFILTERS('Date'),
+					TREATAS({_company}, 'Stock Quotations'[CIK]),
+					'Stock Quotations'[Trade Date] = _date
+				)
+			)
+		formatString: $#,##0.00
+		displayFolder: Filing comparison
+		lineageTag: 83e4b240-cc29-4eba-9966-a10d594a5119
+
+	/// Exact same-day close, not necessarily a post-disclosure price; acceptance times are unavailable.
+	measure 'Filing Day Close' =
+			VAR _filing = SELECTEDVALUE('Basic Metrics'[Filing Date])
+			VAR _company = SELECTEDVALUE('Basic Metrics'[CIK])
+			RETURN IF(
+				COUNTROWS('Basic Metrics') = 1 && NOT ISBLANK(_filing),
+				CALCULATE(
+					SELECTEDVALUE('Stock Quotations'[Close Value]),
+					REMOVEFILTERS('Date'),
+					TREATAS({_company}, 'Stock Quotations'[CIK]),
+					'Stock Quotations'[Trade Date] = _filing
+				)
+			)
+		formatString: $#,##0.00
+		displayFolder: Filing comparison
+		lineageTag: c8901ceb-c492-4e6a-9805-56ab698efeb8
+
+	/// First trading day strictly after one selected filing, no more than seven calendar days later.
+	measure 'Next Trading Date' =
+			VAR _filing = SELECTEDVALUE('Basic Metrics'[Filing Date])
+			VAR _company = SELECTEDVALUE('Basic Metrics'[CIK])
+			RETURN IF(
+				COUNTROWS('Basic Metrics') = 1 && NOT ISBLANK(_filing),
+				CALCULATE(
+					MIN('Stock Quotations'[Trade Date]),
+					REMOVEFILTERS('Date'),
+					TREATAS({_company}, 'Stock Quotations'[CIK]),
+					'Stock Quotations'[Trade Date] > _filing,
+					'Stock Quotations'[Trade Date] <= _filing + 7
+				)
+			)
+		formatString: yyyy-MM-dd
+		displayFolder: Filing comparison
+		lineageTag: a86bcf21-00ca-4de3-b1f7-1c152e3f1bc9
+
+	measure 'Next Close' =
+			VAR _date = [Next Trading Date]
+			VAR _company = SELECTEDVALUE('Basic Metrics'[CIK])
+			RETURN IF(
+				NOT ISBLANK(_date),
+				CALCULATE(
+					SELECTEDVALUE('Stock Quotations'[Close Value]),
+					REMOVEFILTERS('Date'),
+					TREATAS({_company}, 'Stock Quotations'[CIK]),
+					'Stock Quotations'[Trade Date] = _date
+				)
+			)
+		formatString: $#,##0.00
+		displayFolder: Filing comparison
+		lineageTag: 5570b7df-ef1e-4a46-b9ec-e0c256024835
+
+	/// Observed price window; blank across source or adjustment boundaries.
+	measure 'Filing Window Price Change' =
+			VAR _prior = [Prior Close]
+			VAR _next = [Next Close]
+			VAR _company = SELECTEDVALUE('Basic Metrics'[CIK])
+			VAR _priorDate = [Prior Trading Date]
+			VAR _nextDate = [Next Trading Date]
+			VAR _priorSource = CALCULATE(SELECTEDVALUE('Stock Quotations'[Source]), REMOVEFILTERS('Date'), TREATAS({_company}, 'Stock Quotations'[CIK]), 'Stock Quotations'[Trade Date] = _priorDate)
+			VAR _nextSource = CALCULATE(SELECTEDVALUE('Stock Quotations'[Source]), REMOVEFILTERS('Date'), TREATAS({_company}, 'Stock Quotations'[CIK]), 'Stock Quotations'[Trade Date] = _nextDate)
+			VAR _priorAdjustment = CALCULATE(SELECTEDVALUE('Stock Quotations'[Adjustment]), REMOVEFILTERS('Date'), TREATAS({_company}, 'Stock Quotations'[CIK]), 'Stock Quotations'[Trade Date] = _priorDate)
+			VAR _nextAdjustment = CALCULATE(SELECTEDVALUE('Stock Quotations'[Adjustment]), REMOVEFILTERS('Date'), TREATAS({_company}, 'Stock Quotations'[CIK]), 'Stock Quotations'[Trade Date] = _nextDate)
+			RETURN IF(NOT ISBLANK(_prior) && NOT ISBLANK(_next) && _prior > 0 && NOT ISBLANK(_priorSource) && NOT ISBLANK(_priorAdjustment) && _priorSource = _nextSource && _priorAdjustment = _nextAdjustment, DIVIDE(_next - _prior, _prior))
+		formatString: 0.00%
+		displayFolder: Filing comparison
+		lineageTag: a8ca08c1-51cc-43cc-9618-0ef6dcb8f015
+
+	column CIK
+		dataType: string
+		isHidden
+		lineageTag: e173b84b-a2d8-491f-9b92-13ea9179dc62
+		summarizeBy: none
+		sourceColumn: cik
+
+	column 'Trade Date'
+		dataType: dateTime
+		formatString: yyyy-MM-dd
+		lineageTag: c6c6c41c-68a8-4cba-a9e5-301aae751b77
+		summarizeBy: none
+		sourceColumn: trade_date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Ticker
+		dataType: string
+		lineageTag: 9b63e387-9b9d-4452-b1a6-665efd6bdf6c
+		summarizeBy: none
+		sourceColumn: ticker
+
+	column Open
+		dataType: double
+		formatString: $#,##0.00
+		lineageTag: 9a35e792-0c0b-4e93-9bd5-4e5e40fbea9a
+		summarizeBy: sum
+		sourceColumn: open
+
+		annotation SummarizationSetBy = Automatic
+
+	column High
+		dataType: double
+		formatString: $#,##0.00
+		lineageTag: b8f35c0d-4d8a-4c81-aa28-eb8c6a16b44e
+		summarizeBy: sum
+		sourceColumn: high
+
+		annotation SummarizationSetBy = Automatic
+
+	column Low
+		dataType: double
+		formatString: $#,##0.00
+		lineageTag: a0de232f-f5a4-40f4-83f3-9aaa526b962d
+		summarizeBy: sum
+		sourceColumn: low
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Close Value'
+		dataType: double
+		isHidden
+		formatString: $#,##0.00
+		lineageTag: e03fcbbf-39e9-499a-b15f-7b240eb53a1e
+		summarizeBy: sum
+		sourceColumn: close
+
+		annotation SummarizationSetBy = Automatic
+
+	/// Source volume can be fractional following historical adjustments.
+	column Volume
+		dataType: double
+		formatString: #,##0.##
+		lineageTag: 224e99a8-0804-4e5d-81b8-ead8b3bee295
+		summarizeBy: none
+		sourceColumn: volume
+
+	/// Source data provider (e.g. alpaca, stooq).
+	column Source
+		dataType: string
+		lineageTag: 06f67cac-ed09-4b33-a7eb-892f5072ff73
+		summarizeBy: none
+		sourceColumn: source
+
+	/// True for a known adjusted basis, false for raw, null when adjustment semantics are unknown.
+	column 'Is Adjusted'
+		dataType: boolean
+		lineageTag: 7f04e73b-ec3f-44cc-9fde-bbf4259d41d0
+		summarizeBy: none
+		sourceColumn: is_adjusted
+
+	/// Exact provider adjustment basis. Stooq is unknown, not verified raw.
+	column Adjustment
+		dataType: string
+		lineageTag: a8831e1b-4aa2-482f-8bb2-80dfe45f7399
+		summarizeBy: none
+		sourceColumn: adjustment
+
+	partition 'Stock Quotations' = m
+		mode: import
+		source =
+				let
+				    Source = Parquet.Document(File.Contents("C:\code\playground\stock_analysis\data\modelled\market_data\selected_company_prices.parquet")),
+				    AvailablePrices = if Table.IsEmpty(Source) then error "Selected company prices are unavailable" else Source,
+				    Selected = Table.SelectColumns(AvailablePrices, {"cik", "trade_date", "ticker", "open", "high", "low", "close", "volume", "source", "is_adjusted", "adjustment"}),
+				    Typed = Table.TransformColumnTypes(Selected, {{"trade_date", type date}, {"cik", type text}}),
+				    CompanyKeys = Table.Distinct(Table.SelectColumns(Typed, {"cik", "trade_date"})),
+				    SecurityKeys = Table.Distinct(Table.SelectColumns(Typed, {"ticker", "trade_date"})),
+				    UniquePrices = if Table.RowCount(Typed) <> Table.RowCount(CompanyKeys) or Table.RowCount(Typed) <> Table.RowCount(SecurityKeys) then error "Duplicate quotation company/date or ticker/date keys" else Typed
+				in
+				    UniquePrices
+

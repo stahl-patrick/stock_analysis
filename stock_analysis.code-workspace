@@ -1,25 +1,30 @@
 {
 	"folders": [
 		{
-			"path": "."
+			"path": "/mnt/c/code/playground/stock_analysis"
 		},
 		{
-			"path": "../../../code/github_repos/edgartools"
+			"path": "/home/jpps/code/github_repos/edgartools"
 		}
 	],
 	"settings": {
+		"chat.permissions.default": "autoApprove",
 		"python.defaultInterpreterPath": "/home/jpps/miniconda3/envs/stock-analysis/bin/python",
 		"python.terminal.activateEnvironment": true,
 		"terminal.integrated.profiles.linux": {
-			"zsh-conda-stock-analysis": {
-				"path": "zsh",
+			"bash-conda-stock-analysis": {
+				"path": "/bin/bash",
 				"args": [
 				"-i",
 				"-c",
-				"conda activate stock-analysis && exec zsh"
+					"conda activate stock-analysis && exec bash -i"
 				]
 			}
 		},
-		"terminal.integrated.defaultProfile.linux": "zsh-conda-stock-analysis",
+		"terminal.integrated.defaultProfile.linux": "bash-conda-stock-analysis",
+		"workbench.editorAssociations": {
+			"*.copilotmd": "vscode.markdown.preview.editor",
+			"file:/**/*.parquet": "jupyter-data-wrangler"
+		},
 		}
 }

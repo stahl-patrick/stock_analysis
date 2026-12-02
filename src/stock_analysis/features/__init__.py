@@ -97,9 +97,6 @@ RED_FLAG_TABLE_COLUMNS = [
     "inventory_revenue_divergence_flag",
 ]
 
-# Company-level descriptions that belong on the `companies` dimension, not on fact rows.
-DESCRIPTIVE_COLUMNS = ["company_name", "company_ticker", "sic", "sic_description", "sector"]
-
 
 def split_feature_tables(features: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame]:
     """Split a computed wide feature frame into (quality_features, red_flags) fact
@@ -116,12 +113,6 @@ def split_feature_tables(features: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataF
         *FACT_KEYS, *[c for c in RED_FLAG_TABLE_COLUMNS if c in features.columns]
     )
     return quality, red_flags
-
-
-def drop_descriptive_columns(facts: pl.DataFrame) -> pl.DataFrame:
-    """Drop company-level descriptive columns from a fact frame — they live on the
-    `companies` dimension and are star-joined at serving time."""
-    return facts.drop([c for c in DESCRIPTIVE_COLUMNS if c in facts.columns])
 
 
 def add_all_features(basics: pl.DataFrame) -> pl.DataFrame:

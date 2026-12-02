@@ -3,6 +3,7 @@ from __future__ import annotations
 import polars as pl
 
 from stock_analysis.features.add_trailing_twelve_months import ttm_expr
+from stock_analysis.features.safe_ratio import safe_ratio
 
 
 def add_fcf(basics: pl.DataFrame) -> pl.DataFrame:
@@ -25,7 +26,7 @@ def add_fcf(basics: pl.DataFrame) -> pl.DataFrame:
     fcf = pl.col("operating_cash_flow") - pl.col("capex")
     fcf_ttm = ttm_expr("operating_cash_flow") - ttm_expr("capex")
     revenue_ttm = ttm_expr("revenue")
-    fcf_margin = fcf_ttm / revenue_ttm
+    fcf_margin = safe_ratio(fcf_ttm, revenue_ttm)
     fcf_margin_trend = fcf_margin - fcf_margin.shift(4).over("cik")
     return basics.with_columns(
         fcf.alias("fcf"),

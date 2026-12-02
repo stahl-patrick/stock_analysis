@@ -1,0 +1,384 @@
+from __future__ import annotations
+
+import math
+import statistics
+from collections import defaultdict
+from typing import Any, Iterable
+
+import polars as pl
+
+_BIAS_COLUMNS = {
+    "point_in_time_safe": False,
+    "total_return": False,
+    "survivorship_controlled": False,
+    "restatement_controlled": False,
+}
+
+
+def _mean(values: Iterable[float | None]) -> float | None:
+    clean = [float(value) for value in values if value is not None]
+    return statistics.fmean(clean) if clean else None
+
+
+def _sample_std(values: Iterable[float | None]) -> float | None:
+    clean = [float(value) for value in values if value is not None]
+    return statistics.stdev(clean) if len(clean) >= 2 else None
+
+
+def _t_stat(values: Iterable[float | None]) -> float | None:
+    clean = [float(value) for value in values if value is not None]
+    dispersion = _sample_std(clean)
+    if not clean or dispersion in (None, 0):
+        return None
+    return statistics.fmean(clean) / (dispersion / math.sqrt(len(clean)))
+
+
+def _ranks(values: list[float]) -> list[float]:
+    indexed = sorted(enumerate(values), key=lambda item: item[1])
+    ranks = [0.0] * len(values)
+    index = 0
+    while index < len(indexed):
+        end = index + 1
+        while end < len(indexed) and indexed[end][1] == indexed[index][1]:
+            end += 1
+        average_rank = (index + 1 + end) / 2
+        for original_index, _ in indexed[index:end]:
+            ranks[original_index] = average_rank
+        index = end
+    return ranks
+
+
+def _correlation(left: list[float], right: list[float]) -> float | None:
+    if len(left) < 2:
+        return None
+    left_mean = statistics.fmean(left)
+    right_mean = statistics.fmean(right)
+    numerator = sum(
+        (left_value - left_mean) * (right_value - right_mean)
+        for left_value, right_value in zip(left, right, strict=True)
+    )
+    denominator = math.sqrt(
+        sum((value - left_mean) ** 2 for value in left)
+        * sum((value - right_mean) ** 2 for value in right)
+    )
+    return numerator / denominator if denominator else None
+
+
+def _subperiod(year: int) -> str:
+    if year <= 2014:
+        return "2010-2014"
+    if year <= 2019:
+        return "2015-2019"
+    if year <= 2021:
+        return "2020-2021"
+    return "2022-present"
+
+
+def _max_drawdown(returns: list[float]) -> float | None:
+    if not returns:
+        return None
+    wealth = 1.0
+    peak = 1.0
+    drawdown = 0.0
+    for value in returns:
+        wealth *= 1 + value
+        peak = max(peak, wealth)
+        drawdown = min(drawdown, wealth / peak - 1)
+    return drawdown
+
+
+def _variant_rows(rows: list[dict[str, Any]], variant: str) -> list[dict[str, Any]]:
+    if variant == "vetoed":
+        return [row for row in rows if not row.get("forensic_veto", False)]
+    if variant == "qvm_plus_ma200":
+        return [
+            row
+            for row in rows
+            if row["strategy"] == "qvm" and row.get("above_moving_average_200d") is True
+        ]
+    return rows
+
+
+def evaluate_strategies(
+    forward_returns: pl.DataFrame,
+    *,
+    top_n: int = 100,
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """Return quarterly portfolio diagnostics and aggregated evaluation metrics."""
+    required = {
+        "strategy",
+        "strategy_date",
+        "horizon_months",
+        "cik",
+        "watchlist_score",
+        "forward_return",
+        "benchmark_return",
+    }
+    missing = required - set(forward_returns.columns)
+    if missing:
+        raise ValueError(f"forward_returns is missing required columns: {sorted(missing)}")
+
+    rows = [
+        {**row, "sample": row.get("sample", "all")}
+        for row in forward_returns.to_dicts()
+        if row.get("strategy_eligible", True) and row.get("watchlist_score") is not None
+        and row.get("sample") != "incomplete_12m"
+    ]
+    grouped: dict[tuple[str, str, Any, int], list[dict[str, Any]]] = defaultdict(list)
+    for row in rows:
+        grouped[
+            (
+                row["sample"],
+                row["strategy"],
+                row["strategy_date"],
+                row["horizon_months"],
+            )
+        ].append(row)
+
+    portfolio_rows: list[dict[str, Any]] = []
+    previous_names: dict[tuple[str, str, str, int], set[str]] = {}
+    for (sample, strategy, strategy_date, horizon), group in sorted(grouped.items()):
+        variants = ["vetoed", "unvetoed"]
+        if strategy == "qvm":
+            variants.append("qvm_plus_ma200")
+        for variant in variants:
+            selected_group = _variant_rows(group, variant)
+            ranked = sorted(
+                selected_group,
+                key=lambda row: (-row["watchlist_score"], str(row["cik"])),
+            )
+            valid = [row for row in selected_group if row["forward_return"] is not None]
+            ic = _correlation(
+                _ranks([float(row["watchlist_score"]) for row in valid]),
+                _ranks([float(row["forward_return"]) for row in valid]),
+            )
+            ascending = sorted(
+                valid,
+                key=lambda row: (row["watchlist_score"], str(row["cik"])),
+            )
+            quintiles: dict[int, list[float]] = defaultdict(list)
+            for index, row in enumerate(ascending):
+                quintile = min(5, index * 5 // max(len(ascending), 1) + 1)
+                quintiles[quintile].append(float(row["forward_return"]))
+            top = ranked[:top_n]
+            top_returns = [
+                float(row["forward_return"])
+                for row in top
+                if row["forward_return"] is not None
+            ]
+            names = {str(row["cik"]) for row in top}
+            turnover_key = (sample, strategy, variant, horizon)
+            prior = previous_names.get(turnover_key)
+            turnover = (
+                None
+                if prior is None or not names
+                else 1 - len(prior & names) / len(names)
+            )
+            previous_names[turnover_key] = names
+            q1_return = _mean(quintiles[1])
+            q5_return = _mean(quintiles[5])
+            row = {
+                "sample": sample,
+                "strategy": strategy,
+                "variant": variant,
+                "strategy_date": strategy_date,
+                "horizon_months": horizon,
+                "subperiod": _subperiod(strategy_date.year),
+                "rank_ic": ic,
+                "q1_return": q1_return,
+                "q2_return": _mean(quintiles[2]),
+                "q3_return": _mean(quintiles[3]),
+                "q4_return": _mean(quintiles[4]),
+                "q5_return": q5_return,
+                "q5_q1_spread": (
+                    q5_return - q1_return
+                    if q5_return is not None and q1_return is not None
+                    else None
+                ),
+                "top_100_return": _mean(top_returns),
+                "eligible_universe_return": _mean(
+                    row.get("eligible_universe_return") for row in selected_group
+                ),
+                "benchmark_return": _mean(
+                    row.get("benchmark_return") for row in selected_group
+                ),
+                "eligible_name_count": len(selected_group),
+                "top_name_count": len(top),
+                "return_coverage": len(valid) / len(selected_group) if selected_group else 0.0,
+                "missing_return_rate": (
+                    1 - len(valid) / len(selected_group) if selected_group else 1.0
+                ),
+                "turnover": turnover,
+                **_BIAS_COLUMNS,
+            }
+            portfolio_rows.append(row)
+
+    portfolio = pl.DataFrame(portfolio_rows)
+    evaluation_rows: list[dict[str, Any]] = []
+    if portfolio.is_empty():
+        return portfolio, pl.DataFrame()
+    for (sample, strategy, variant, horizon), group_frame in portfolio.group_by(
+        ["sample", "strategy", "variant", "horizon_months"], maintain_order=True
+    ):
+        group_rows = group_frame.to_dicts()
+        periods = sorted({row["subperiod"] for row in group_rows})
+        for period in ["all", *periods]:
+            period_rows = (
+                group_rows
+                if period == "all"
+                else [row for row in group_rows if row["subperiod"] == period]
+            )
+            ic_values = [row["rank_ic"] for row in period_rows]
+            spread_values = [row["q5_q1_spread"] for row in period_rows]
+            top_returns = [row["top_100_return"] for row in period_rows]
+            excess_universe = [
+                row["top_100_return"] - row["eligible_universe_return"]
+                for row in period_rows
+                if row["top_100_return"] is not None
+                and row["eligible_universe_return"] is not None
+            ]
+            excess_benchmark = [
+                row["top_100_return"] - row["benchmark_return"]
+                for row in period_rows
+                if row["top_100_return"] is not None
+                and row["benchmark_return"] is not None
+            ]
+            mean_quintiles = [
+                _mean(row[f"q{quintile}_return"] for row in period_rows)
+                for quintile in range(1, 6)
+            ]
+            non_overlapping = [
+                float(value)
+                for value in top_returns
+                if value is not None and horizon == 3
+            ]
+            compound = math.prod(1 + value for value in non_overlapping)
+            years = len(non_overlapping) / 4
+            quarterly_volatility = _sample_std(non_overlapping)
+            volatility = quarterly_volatility * 2 if quarterly_volatility is not None else None
+            annual_return = _mean(non_overlapping)
+            evaluation_rows.append(
+                {
+                    "sample": sample,
+                    "strategy": strategy,
+                    "variant": variant,
+                    "horizon_months": horizon,
+                    "subperiod": period,
+                    "quarter_count": len(period_rows),
+                    "mean_rank_ic": _mean(ic_values),
+                    "rank_ic_dispersion": _sample_std(ic_values),
+                    "rank_ic_hit_rate": _mean(
+                        1.0 if value > 0 else 0.0
+                        for value in ic_values
+                        if value is not None
+                    ),
+                    "rank_ic_t_stat": _t_stat(ic_values),
+                    "q1_return": mean_quintiles[0],
+                    "q2_return": mean_quintiles[1],
+                    "q3_return": mean_quintiles[2],
+                    "q4_return": mean_quintiles[3],
+                    "q5_return": mean_quintiles[4],
+                    "q5_q1_spread": _mean(spread_values),
+                    "q5_q1_t_stat": _t_stat(spread_values),
+                    "quintile_monotonic": all(
+                        left is not None and right is not None and left <= right
+                        for left, right in zip(
+                            mean_quintiles, mean_quintiles[1:]
+                        )
+                    ),
+                    "top_100_return": _mean(top_returns),
+                    "top_100_excess_universe": _mean(excess_universe),
+                    "top_100_beat_universe_rate": _mean(
+                        1.0 if value > 0 else 0.0 for value in excess_universe
+                    ),
+                    "top_100_excess_benchmark": _mean(excess_benchmark),
+                    "top_100_beat_benchmark_rate": _mean(
+                        1.0 if value > 0 else 0.0 for value in excess_benchmark
+                    ),
+                    "mean_eligible_name_count": _mean(
+                        row["eligible_name_count"] for row in period_rows
+                    ),
+                    "mean_return_coverage": _mean(
+                        row["return_coverage"] for row in period_rows
+                    ),
+                    "mean_missing_return_rate": _mean(
+                        row["missing_return_rate"] for row in period_rows
+                    ),
+                    "mean_turnover": _mean(row["turnover"] for row in period_rows),
+                    "cagr_3m_non_overlapping": (
+                        compound ** (1 / years) - 1 if years > 0 else None
+                    ),
+                    "volatility_3m_annualized": volatility,
+                    "sharpe_3m_annualized": (
+                        annual_return * 4 / volatility
+                        if annual_return is not None and volatility not in (None, 0)
+                        else None
+                    ),
+                    "max_drawdown_3m": _max_drawdown(non_overlapping),
+                    **_BIAS_COLUMNS,
+                }
+            )
+    evaluation = pl.DataFrame(evaluation_rows)
+    paired = (
+        portfolio.filter(pl.col("variant") == "vetoed")
+        .pivot(
+            on="strategy",
+            index=["sample", "strategy_date", "horizon_months"],
+            values="top_100_return",
+            aggregate_function="first",
+        )
+        .with_columns((pl.col("qvm") - pl.col("quality")).alias("paired_qvm_minus_quality"))
+        if {"quality", "qvm"}.issubset(set(portfolio["strategy"].unique()))
+        else pl.DataFrame()
+    )
+    if not paired.is_empty():
+        paired_rows = paired.to_dicts()
+        paired_stats: dict[
+            tuple[str, int, str], tuple[float | None, float | None]
+        ] = {}
+        for sample in paired["sample"].unique().to_list():
+            sample_rows = [row for row in paired_rows if row["sample"] == sample]
+            for horizon in paired["horizon_months"].unique().to_list():
+                horizon_rows = [
+                    row for row in sample_rows if row["horizon_months"] == horizon
+                ]
+                for period in [
+                    "all",
+                    *sorted(
+                        {
+                            _subperiod(row["strategy_date"].year)
+                            for row in horizon_rows
+                        }
+                    ),
+                ]:
+                    values = [
+                        row["paired_qvm_minus_quality"]
+                        for row in horizon_rows
+                        if period == "all"
+                        or _subperiod(row["strategy_date"].year) == period
+                    ]
+                    paired_stats[(sample, horizon, period)] = (
+                        _mean(values),
+                        _t_stat(values),
+                    )
+        evaluation = evaluation.with_columns(
+            pl.struct("sample", "horizon_months", "subperiod")
+            .map_elements(
+                lambda row: paired_stats.get(
+                    (row["sample"], row["horizon_months"], row["subperiod"]),
+                    (None, None),
+                )[0],
+                return_dtype=pl.Float64,
+            )
+            .alias("paired_qvm_minus_quality_return"),
+            pl.struct("sample", "horizon_months", "subperiod")
+            .map_elements(
+                lambda row: paired_stats.get(
+                    (row["sample"], row["horizon_months"], row["subperiod"]),
+                    (None, None),
+                )[1],
+                return_dtype=pl.Float64,
+            )
+            .alias("paired_qvm_minus_quality_t_stat"),
+        )
+    return portfolio, evaluation

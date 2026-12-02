@@ -60,3 +60,18 @@ One row per reporting person, via
 > and `shares` are `0`/`None` and `has_structured_data` is `False`. Numerics populate
 > automatically as newer filings enter the local index. Filter on `has_structured_data` when
 > you need reliable sizes.
+
+## `filing_events` (`NT 10-K/Q` and `8-K` items)
+
+One row per tracked corporate or forensic event, via
+[extract_filing_events()](../../src/stock_analysis/sec_filings/extract_filing_events.py).
+Reads submission metadata only (no HTML/XBRL download). Output:
+`data/modelled/filing_events/filing_events.parquet`, written by `scripts/refresh_watchlist.py`.
+
+| Event | Trigger | `is_forensic_flag` |
+|---|---|---|
+| `late_filing` | `NT 10-K`, `NT 10-K/A`, `NT 10-Q`, `NT 10-Q/A` | `True` |
+| `auditor_change` | `8-K` Item `4.01` | `True` |
+| `non_reliance_restatement` | `8-K` Item `4.02` | `True` |
+| `leadership_change` | `8-K` Item `5.02` | `False` |
+| `earnings_release` | `8-K` Item `2.02` | `False` |

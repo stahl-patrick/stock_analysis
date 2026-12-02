@@ -1,132 +1,390 @@
 {
-  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.11.0/schema.json",
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.14.0/schema.json",
   "name": "ca0c98b71acabd8c83ec",
   "position": {
-    "x": 9.5078922934076129,
-    "y": 0,
-    "z": 0,
-    "height": 280.48282265552461,
-    "width": 1190.8635097493036,
-    "tabOrder": 0
+    "x": 24,
+    "y": 168,
+    "z": 4,
+    "height": 738,
+    "width": 1552,
+    "tabOrder": 4
   },
   "visual": {
-    "visualType": "pivotTable",
+    "visualType": "tableEx",
     "query": {
       "queryState": {
-        "Columns": {
-          "projections": [
-            {
-              "field": {
-                "Column": {
-                  "Expression": {
-                    "SourceRef": {
-                      "Entity": "analysis"
-                    }
-                  },
-                  "Property": "calendar_period"
-                }
-              },
-              "queryRef": "analysis.calendar_period",
-              "nativeQueryRef": "calendar_period",
-              "active": true
-            }
-          ]
-        },
-        "Rows": {
-          "projections": [
-            {
-              "field": {
-                "Column": {
-                  "Expression": {
-                    "SourceRef": {
-                      "Entity": "analysis"
-                    }
-                  },
-                  "Property": "company_ticker"
-                }
-              },
-              "queryRef": "analysis.company_ticker",
-              "nativeQueryRef": "company_ticker",
-              "active": true
-            }
-          ]
-        },
         "Values": {
           "projections": [
             {
               "field": {
-                "Aggregation": {
+                "Column": {
                   "Expression": {
-                    "Column": {
-                      "Expression": {
-                        "SourceRef": {
-                          "Entity": "analysis"
-                        }
-                      },
-                      "Property": "revenue"
+                    "SourceRef": {
+                      "Entity": "Company"
                     }
                   },
-                  "Function": 0
+                  "Property": "Company"
                 }
               },
-              "queryRef": "Sum(analysis.revenue)",
-              "nativeQueryRef": "Sum of revenue"
+              "queryRef": "Company.Company",
+              "nativeQueryRef": "Company"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Features"
+                    }
+                  },
+                  "Property": "Feature Period End"
+                }
+              },
+              "queryRef": "Features.Feature Period End",
+              "nativeQueryRef": "Feature Period End"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Features"
+                    }
+                  },
+                  "Property": "Feature Filing Date"
+                }
+              },
+              "queryRef": "Features.Feature Filing Date",
+              "nativeQueryRef": "Feature Filing Date"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Features"
+                    }
+                  },
+                  "Property": "Revenue TTM"
+                }
+              },
+              "queryRef": "Features.Revenue TTM",
+              "nativeQueryRef": "Revenue TTM"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Features"
+                    }
+                  },
+                  "Property": "Net Income TTM"
+                }
+              },
+              "queryRef": "Features.Net Income TTM",
+              "nativeQueryRef": "Net Income TTM"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Features"
+                    }
+                  },
+                  "Property": "Operating Income TTM"
+                }
+              },
+              "queryRef": "Features.Operating Income TTM",
+              "nativeQueryRef": "Operating Income TTM"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Features"
+                    }
+                  },
+                  "Property": "Operating Cash Flow TTM"
+                }
+              },
+              "queryRef": "Features.Operating Cash Flow TTM",
+              "nativeQueryRef": "Operating Cash Flow TTM"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Features"
+                    }
+                  },
+                  "Property": "Revenue Growth"
+                }
+              },
+              "queryRef": "Features.Revenue Growth",
+              "nativeQueryRef": "Revenue Growth"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Features"
+                    }
+                  },
+                  "Property": "Rule of 40"
+                }
+              },
+              "queryRef": "Features.Rule of 40",
+              "nativeQueryRef": "Rule of 40"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Features"
+                    }
+                  },
+                  "Property": "Gross Profitability"
+                }
+              },
+              "queryRef": "Features.Gross Profitability",
+              "nativeQueryRef": "Gross Profitability"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Features"
+                    }
+                  },
+                  "Property": "Free Cash Flow"
+                }
+              },
+              "queryRef": "Features.Free Cash Flow",
+              "nativeQueryRef": "Free Cash Flow"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Features"
+                    }
+                  },
+                  "Property": "Free Cash Flow TTM"
+                }
+              },
+              "queryRef": "Features.Free Cash Flow TTM",
+              "nativeQueryRef": "Free Cash Flow TTM"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Features"
+                    }
+                  },
+                  "Property": "Free Cash Flow Margin"
+                }
+              },
+              "queryRef": "Features.Free Cash Flow Margin",
+              "nativeQueryRef": "Free Cash Flow Margin"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Features"
+                    }
+                  },
+                  "Property": "Free Cash Flow Margin Trend"
+                }
+              },
+              "queryRef": "Features.Free Cash Flow Margin Trend",
+              "nativeQueryRef": "Free Cash Flow Margin Trend"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Features"
+                    }
+                  },
+                  "Property": "Piotroski F-Score"
+                }
+              },
+              "queryRef": "Features.Piotroski F-Score",
+              "nativeQueryRef": "Piotroski F-Score"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Features"
+                    }
+                  },
+                  "Property": "Net Share Issuance"
+                }
+              },
+              "queryRef": "Features.Net Share Issuance",
+              "nativeQueryRef": "Net Share Issuance"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Features"
+                    }
+                  },
+                  "Property": "Return on Assets TTM"
+                }
+              },
+              "queryRef": "Features.Return on Assets TTM",
+              "nativeQueryRef": "Return on Assets TTM"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Features"
+                    }
+                  },
+                  "Property": "Return on Assets Volatility 12Q"
+                }
+              },
+              "queryRef": "Features.Return on Assets Volatility 12Q",
+              "nativeQueryRef": "Return on Assets Volatility 12Q"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Features"
+                    }
+                  },
+                  "Property": "Revenue Acceleration"
+                }
+              },
+              "queryRef": "Features.Revenue Acceleration",
+              "nativeQueryRef": "Revenue Acceleration"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Features"
+                    }
+                  },
+                  "Property": "Revenue Acceleration Gated"
+                }
+              },
+              "queryRef": "Features.Revenue Acceleration Gated",
+              "nativeQueryRef": "Revenue Acceleration Gated"
             }
           ]
         }
-      }
-    },
-    "drillFilterOtherVisuals": true
-  },
-  "filterConfig": {
-    "filters": [
-      {
-        "name": "e6ce85c031d34e5e226a",
-        "field": {
-          "Column": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "analysis"
-              }
-            },
-            "Property": "company_ticker"
-          }
-        },
-        "type": "Categorical"
       },
-      {
-        "name": "769a384a7d03256ce2de",
-        "field": {
-          "Aggregation": {
-            "Expression": {
-              "Column": {
+      "sortDefinition": {
+        "sort": [
+          {
+            "field": {
+              "Measure": {
                 "Expression": {
                   "SourceRef": {
-                    "Entity": "analysis"
+                    "Entity": "Features"
                   }
                 },
-                "Property": "revenue"
+                "Property": "Return on Assets TTM"
               }
             },
-            "Function": 0
+            "direction": "Descending"
           }
-        },
-        "type": "Advanced"
-      },
-      {
-        "name": "efb544dab51a3ad00ec4",
-        "field": {
-          "Column": {
-            "Expression": {
-              "SourceRef": {
-                "Entity": "analysis"
-              }
-            },
-            "Property": "calendar_period"
-          }
-        },
-        "type": "Categorical"
+        ]
       }
-    ]
+    },
+    "objects": {
+      "total": [
+        {
+          "properties": {
+            "totals": {
+              "expr": {
+                "Literal": {
+                  "Value": "false"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "columnHeaders": [
+        {
+          "properties": {
+            "wordWrap": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "grid": [
+        {
+          "properties": {
+            "rowPadding": {
+              "expr": {
+                "Literal": {
+                  "Value": "5D"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'All 17 quality KPIs | latest available period per company in selected year(s) | scroll horizontally'"
+                }
+              }
+            },
+            "fontSize": {
+              "expr": {
+                "Literal": {
+                  "Value": "14D"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
   }
 }

@@ -16,7 +16,7 @@ dimension on `cik`.
 | [building-blocks.md](building-blocks.md) | — | — | The quarter-normalization / time-intelligence / sector helpers, plus how the regression suite validates them. |
 | [watchlist.md](watchlist.md) | `watchlist` | `cik` | Companies screened for monitoring, with a (placeholder) score, reason, and event date. |
 | [ownership.md](ownership.md) | `insider_transactions`, `beneficial_owners` | transaction / holding | Who owns/trades the watchlist names: Form 4 insiders and 13D/13G >5% holders. |
-| [market-data.md](market-data.md) | `daily_prices`, `daily_market_features`, `market_features` | security × trading date / `cik` × `period_end` | Latest Stooq OHLCV, rolling market signals, SEC mapping, market cap, and FCF yield. |
+| [market-data.md](market-data.md) | `daily_prices`, `daily_market_features`, `market_features` | `ticker` × `trade_date` / `cik` × `period_end` | Single unified daily OHLCV table (`daily_prices`), rolling market signals, SEC mapping, and fundamental alignment. |
 
 **Keep these in sync with the code.** Any change to a column, its source concept, or its
 calculation rule belongs here in the same change. Things that are *not yet built* live in
