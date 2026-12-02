@@ -21,9 +21,14 @@ def build_daily_prices(
     missing = required - set(daily_bars.columns)
     if missing:
         raise ValueError(f"daily_bars is missing required columns: {sorted(missing)}")
+    trade_date = (
+        pl.col("trade_date").str.to_date()
+        if daily_bars.schema["trade_date"] == pl.String
+        else pl.col("trade_date").cast(pl.Date)
+    )
     prices = daily_bars.with_columns(
         pl.col("ticker").cast(pl.String).str.to_uppercase(),
-        pl.col("trade_date").cast(pl.Date),
+        trade_date,
     )
     key = ["ticker", "trade_date", "source", "adjustment"]
     if prices.select(pl.any_horizontal(pl.col(key).is_null()).any()).item():

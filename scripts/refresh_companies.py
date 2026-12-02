@@ -1,8 +1,8 @@
 """Rebuild the company dimension table (`data/modelled/companies/companies.parquet`).
 
 Usage:
-    conda run -n stock-analysis python scripts/refresh_companies.py
-    conda run -n stock-analysis python scripts/refresh_companies.py --download
+    .venv/bin/python scripts/refresh_companies.py
+    .venv/bin/python scripts/refresh_companies.py --download
 """
 from __future__ import annotations
 

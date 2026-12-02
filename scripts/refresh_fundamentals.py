@@ -1,9 +1,9 @@
 """Refresh bulk SEC fundamentals and compute Track A quality + Track B red-flag tables.
 
 Usage:
-    conda run -n stock-analysis python scripts/refresh_fundamentals.py
-    conda run -n stock-analysis python scripts/refresh_fundamentals.py --download --workers 4
-    conda run -n stock-analysis python scripts/refresh_fundamentals.py --cik 0000789019 --cik 0000320193
+    .venv/bin/python scripts/refresh_fundamentals.py
+    .venv/bin/python scripts/refresh_fundamentals.py --download --workers 4
+    .venv/bin/python scripts/refresh_fundamentals.py --cik 0000789019 --cik 0000320193
 """
 from __future__ import annotations
 

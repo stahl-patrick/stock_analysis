@@ -368,12 +368,12 @@ def test_backfill_watermarks_are_independent_by_ticker_provider_and_adjustment(
     monkeypatch.setattr(alpaca, "fetch_alpaca_daily_bars", fetch)
     result = backfill_alpaca_daily_bars(
         existing, tickers=[" aapl ", "msft", "AAPL"], end_date="2024-01-12",
-        feed="sip", timeout=7, max_retries=1,
+        feed="sip", timeout=7, max_retries=1, min_request_interval=0.25,
     )
     assert [(ticker, start, end) for ticker, start, end, _ in calls] == [
         ("AAPL", "2024-01-05", "2024-01-12"), ("MSFT", "2024-01-02", "2024-01-12"),
     ]
-    assert all(options == {"adjusted": True, "source": "alpaca", "feed": "sip", "timeout": 7, "max_retries": 1} for *_, options in calls)
+    assert all(options == {"adjusted": True, "source": "alpaca", "feed": "sip", "timeout": 7, "max_retries": 1, "min_request_interval": 0.25} for *_, options in calls)
     assert_frame_equal(result, existing.sort(["ticker", "trade_date", "source", "adjustment"]))
 
 
@@ -497,6 +497,20 @@ def test_fetch_recovers_after_rate_limit_and_honors_sip_feed(monkeypatch: pytest
     assert attempts == 2
     assert delays == [1.0]
     assert result["close"].item() == 11
+
+
+def test_fetch_paces_requests_across_calls(monkeypatch: pytest.MonkeyPatch) -> None:
+    delays: list[float] = []
+    clock = iter([100.0, 100.2, 100.5])
+    monkeypatch.setattr(alpaca, "_last_request_at", None)
+    monkeypatch.setattr(alpaca, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(alpaca, "sleep", delays.append)
+    monkeypatch.setattr(alpaca, "urlopen", lambda *args, **kwargs: _Response({"bars": [_payload()]}))
+
+    fetch_alpaca_daily_bars("AAPL", "2024-01-02", "2024-01-03", min_request_interval=0.5)
+    fetch_alpaca_daily_bars("AAPL", "2024-01-02", "2024-01-03", min_request_interval=0.5)
+
+    assert delays == [pytest.approx(0.3)]
 
 
 def test_empty_inputs_and_empty_pages_keep_typed_schema(monkeypatch: pytest.MonkeyPatch) -> None:

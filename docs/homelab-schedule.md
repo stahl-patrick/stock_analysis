@@ -1,8 +1,8 @@
 # Home-Lab Refresh & Scheduling Guide
 
 Simple, rerunnable CLI entry points under [../scripts/](../scripts/) for running the
-`stock_analysis` data refresh unattended on a Linux home lab using the `stock-analysis`
-conda environment.
+`stock_analysis` data refresh unattended on a Linux home lab, either with the project
+`.venv` (see [../README.md](../README.md)) or in the container described in section 4.
 
 ## 1. Environment Configuration (`.env`)
 
@@ -28,16 +28,16 @@ writes multiple files is not an atomic transaction across those files.
 
 ```bash
 # Daily (Tue–Sat ~07:00 EET): companyfacts.zip + fundamentals + watchlist + ownership + 8-K/NT events
-conda run -n stock-analysis python scripts/run_schedule.py daily
+.venv/bin/python scripts/run_schedule.py daily
 
 # Daily with Alpaca incremental IEX bars for provisional watchlist tickers
-conda run -n stock-analysis python scripts/run_schedule.py daily --alpaca
+.venv/bin/python scripts/run_schedule.py daily --alpaca
 
 # Weekly (Sun ~07:00 EET): bulk submissions + companies dimension + full daily flow
-conda run -n stock-analysis python scripts/run_schedule.py weekly
+.venv/bin/python scripts/run_schedule.py weekly
 
 # Resume a failed run from a specific step without re-downloading
-conda run -n stock-analysis python scripts/run_schedule.py weekly --no-download --from fundamentals
+.venv/bin/python scripts/run_schedule.py weekly --no-download --from fundamentals
 ```
 
 `run_schedule.py` holds an exclusive non-blocking `flock` lock (`/tmp/stock_analysis_refresh.lock`)
@@ -52,11 +52,26 @@ preferred model. To rebuild the market models and watchlist from local data with
 ownership/event requests:
 
 ```bash
-conda run -n stock-analysis python scripts/refresh_watchlist.py --refresh-market --skip-ownership --skip-events
+.venv/bin/python scripts/refresh_watchlist.py --refresh-market --skip-ownership --skip-events
 ```
 
 The latest reference date and per-company relative-staleness flag do not establish that
 the whole SIP snapshot is current.
+
+**Fresh data root without Stooq or SIP history:** the default `preferred` market path requires
+classified primary Stooq series and fails without them. Select the Alpaca IEX series
+explicitly instead; the first run backfills from 2020-01-01 for the current watchlist tickers:
+
+```bash
+.venv/bin/python scripts/refresh_watchlist.py --alpaca --source alpaca_iex --adjustment all --skip-ownership --skip-events
+```
+
+Requests are paced to `--alpaca-requests-per-minute` (default 180) in addition to bounded
+HTTP 429 retries. Only watchlist tickers are fetched, so QVM's value/momentum inputs exist
+only for names that were already on a watchlist: the market universe is partial and grows
+as the watchlist changes. IEX is a single exchange: its volume understates consolidated
+volume, so the watchlist's median-dollar-volume floor is too strict on this source, and its
+history starts in July 2020. OTC tickers return no IEX bars.
 
 ### Individual step scripts
 
@@ -81,7 +96,7 @@ After=network-online.target
 Type=oneshot
 User=YOUR_USER
 WorkingDirectory=/path/to/stock_analysis
-ExecStart=/path/to/miniconda3/bin/conda run -n stock-analysis --no-capture-output python scripts/run_schedule.py daily
+ExecStart=/path/to/stock_analysis/.venv/bin/python scripts/run_schedule.py daily
 ```
 
 Create `/etc/systemd/system/stock-analysis-daily.timer`:
@@ -113,8 +128,17 @@ journalctl -u stock-analysis-daily.service -n 50 --no-pager
 
 ```cron
 # Tue-Sat 07:00 local time: daily fundamentals + watchlist + ownership/events
-0 7 * * 2-6 cd /path/to/stock_analysis && /path/to/miniconda3/bin/conda run -n stock-analysis python scripts/run_schedule.py daily >> /tmp/stock_analysis_daily.log 2>&1
+0 7 * * 2-6 cd /path/to/stock_analysis && .venv/bin/python scripts/run_schedule.py daily >> /tmp/stock_analysis_daily.log 2>&1
 
 # Sun 07:00 local time: weekly company dimension + full refresh
-0 7 * * 0 cd /path/to/stock_analysis && /path/to/miniconda3/bin/conda run -n stock-analysis python scripts/run_schedule.py weekly >> /tmp/stock_analysis_weekly.log 2>&1
+0 7 * * 0 cd /path/to/stock_analysis && .venv/bin/python scripts/run_schedule.py weekly >> /tmp/stock_analysis_weekly.log 2>&1
 ```
+
+## 4. Container deployment
+
+The [../Dockerfile](../Dockerfile) packages the same scripts; see
+[../container/README.md](../container/README.md) for the required mounts, permissions and
+the mount/configuration checks performed by the entrypoint. Outputs are written to the mounted
+data root (`data/`, `temp/`, EdgarTools storage), never to the image. The home-lab deployment
+(dataset, Portainer build, resource limits, and current status) is documented in the
+`home-lab` repository's `stock-analysis.md`.

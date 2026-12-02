@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 from datetime import date, datetime, time, timedelta, timezone
-from time import sleep
+from time import monotonic, sleep
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
@@ -27,6 +27,18 @@ _BAR_SCHEMA = {
 }
 _BAR_KEYS = ["ticker", "trade_date", "source", "adjustment"]
 _MARKET_TIMEZONE = ZoneInfo("America/New_York")
+# Shared across calls: callers fetch one ticker per call, so per-call pacing would not
+# limit the overall request rate.
+_last_request_at: float | None = None
+
+
+def _pace_request(min_request_interval: float) -> None:
+    global _last_request_at
+    if min_request_interval > 0 and _last_request_at is not None:
+        remaining = min_request_interval - (monotonic() - _last_request_at)
+        if remaining > 0:
+            sleep(remaining)
+    _last_request_at = monotonic()
 
 
 def _get_alpaca_credentials() -> tuple[str, str]:
@@ -145,8 +157,15 @@ def _prepare_history(prices: pl.DataFrame) -> pl.DataFrame:
     if missing:
         raise ValueError(f"daily price schema is missing required columns: {sorted(missing)}")
     return prices.with_columns(
-        *[pl.col(name).cast(dtype) for name, dtype in _BAR_SCHEMA.items()],
+        *[_cast_column(prices, name, dtype) for name, dtype in _BAR_SCHEMA.items()],
     ).with_columns(pl.col("ticker").str.strip_chars().str.to_uppercase())
+
+
+def _cast_column(prices: pl.DataFrame, name: str, dtype: pl.DataType) -> pl.Expr:
+    # Polars 2 removed implicit String -> Date casts; parse ISO dates explicitly.
+    if dtype == pl.Date and prices.schema[name] == pl.String:
+        return pl.col(name).str.to_date()
+    return pl.col(name).cast(dtype)
 
 
 def _ticker_list(tickers: str | list[str]) -> list[str]:
@@ -190,7 +209,10 @@ def get_latest_trade_date(
     if filtered.is_empty():
         return None
 
-    latest = filtered["trade_date"].cast(pl.Date).max()
+    trade_dates = filtered["trade_date"]
+    if trade_dates.dtype == pl.String:
+        trade_dates = trade_dates.str.to_date()
+    latest = trade_dates.cast(pl.Date).max()
     return None if latest is None else str(latest)
 
 
@@ -204,6 +226,7 @@ def fetch_alpaca_daily_bars(
     feed: str = "iex",
     timeout: float = 30.0,
     max_retries: int = 3,
+    min_request_interval: float = 0.0,
 ) -> pl.DataFrame:
     """Fetch all pages between inclusive ISO dates, through a completed NY day.
 
@@ -212,6 +235,8 @@ def fetch_alpaca_daily_bars(
     silently substituted. Keep a persisted series on the same feed (or use distinct
     source labels). HTTP 429 retries are bounded to max_retries (0..5), with each
     delay capped at 30 seconds. timeout is per request. Credentials are never logged.
+    min_request_interval (seconds) proactively spaces requests, including across
+    calls in this process; 0 disables pacing.
     """
     start = date.fromisoformat(start_date)
     end = _completed_end(end_date)
@@ -221,6 +246,8 @@ def fetch_alpaca_daily_bars(
         raise ValueError("feed must be 'iex' or 'sip'")
     if not 0 < timeout < float("inf") or not 0 <= max_retries <= 5:
         raise ValueError("timeout must be finite and positive; max_retries must be 0..5")
+    if not 0 <= min_request_interval <= 60:
+        raise ValueError("min_request_interval must be between 0 and 60 seconds")
     empty = normalize_alpaca_daily_bars([], source=source, is_adjusted=adjusted)
     ticker_list = _ticker_list(tickers)
     if not ticker_list:
@@ -251,6 +278,7 @@ def fetch_alpaca_daily_bars(
             )
             for attempt in range(max_retries + 1):
                 try:
+                    _pace_request(min_request_interval)
                     with urlopen(request, timeout=timeout) as response:
                         parsed = json.loads(response.read().decode("utf-8"))
                     break
@@ -300,6 +328,7 @@ def backfill_alpaca_daily_bars(
     feed: str = "iex",
     timeout: float = 30.0,
     max_retries: int = 3,
+    min_request_interval: float = 0.0,
 ) -> pl.DataFrame:
     """Upsert on ticker/date/source/adjustment, retaining all extra columns.
 
@@ -340,6 +369,7 @@ def backfill_alpaca_daily_bars(
         frames = [fetch_alpaca_daily_bars(
             ticker, start.isoformat(), end.isoformat(), adjusted=adjusted,
             source=source, feed=feed, timeout=timeout, max_retries=max_retries,
+            min_request_interval=min_request_interval,
         ) for ticker, start in boundaries]
         new_rows = pl.concat(frames, how="diagonal_relaxed") if frames else pl.DataFrame(schema=_BAR_SCHEMA)
 

@@ -134,6 +134,10 @@ this metadata enrichment never assigns a previously unmapped observation to a co
 
 Alpaca incremental requests use per-ticker/source/basis watermarks and a one-day overlap.
 They do not repair internal gaps or refresh all historical corporate-action adjustments.
+Besides bounded HTTP 429 retries, requests can be paced proactively with
+`min_request_interval` (seconds, shared across calls in one process; default 0). The
+watchlist script sets it from `--alpaca-requests-per-minute` (default 180; Alpaca's Basic
+plan allows 200 historical calls per minute).
 
 ### Documented analytical exclusions
 

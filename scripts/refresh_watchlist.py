@@ -2,9 +2,9 @@
 watchlist ownership (Form 4, 13D/13G) + forensic filing events (NT 10-K/Q, 8-K items).
 
 Usage:
-    conda run -n stock-analysis python scripts/refresh_watchlist.py
-    conda run -n stock-analysis python scripts/refresh_watchlist.py --refresh-market --alpaca
-    conda run -n stock-analysis python scripts/refresh_watchlist.py --skip-ownership --skip-events
+    .venv/bin/python scripts/refresh_watchlist.py
+    .venv/bin/python scripts/refresh_watchlist.py --refresh-market --alpaca
+    .venv/bin/python scripts/refresh_watchlist.py --skip-ownership --skip-events
 """
 from __future__ import annotations
 
@@ -64,6 +64,7 @@ def _refresh_market_outputs(
     adjustment: str,
     alpaca_source: str,
     alpaca_feed: str,
+    alpaca_requests_per_minute: int = 180,
 ) -> dict[str, Any]:
     modelled = project_root / "data" / "modelled"
     raw_archive_path = project_root / "data" / "raw" / "stooq" / "d_us_txt.zip"
@@ -142,6 +143,7 @@ def _refresh_market_outputs(
                             adjusted=adjusted,
                             source=alpaca_source,
                             feed=alpaca_feed,
+                            min_request_interval=60.0 / alpaca_requests_per_minute,
                         )
                         if not updated_one.is_empty():
                             fetched_frames.append(updated_one)
@@ -337,10 +339,13 @@ def refresh_watchlist(
     adjustment: str = "unknown",
     alpaca_source: str = "alpaca_iex",
     alpaca_feed: str = "iex",
+    alpaca_requests_per_minute: int = 180,
     storage_path: Path | None = None,
     project_root: Path = PROJECT_ROOT,
 ) -> dict[str, Any]:
     """Build watchlist.parquet and optionally refresh market snapshot, ownership, and filing events."""
+    if alpaca_requests_per_minute < 1:
+        raise ValueError("alpaca_requests_per_minute must be at least 1")
     load_project_env(project_root)
     modelled = project_root / "data" / "modelled"
 
@@ -378,6 +383,7 @@ def refresh_watchlist(
             adjustment=adjustment,
             alpaca_source=alpaca_source,
             alpaca_feed=alpaca_feed,
+            alpaca_requests_per_minute=alpaca_requests_per_minute,
         )
         # Re-run watchlist with the freshly built latest_market snapshot
         latest_market = pl.read_parquet(latest_market_path) if latest_market_path.exists() else None
@@ -493,6 +499,10 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--refresh-market", action="store_true", help="Rebuild daily_prices and market_features.")
     parser.add_argument("--refresh-stooq", action="store_true", help="Re-extract the local Stooq d_us_txt.zip archive.")
     parser.add_argument("--alpaca", action="store_true", help="Fetch incremental daily bars from Alpaca for watchlist tickers.")
+    parser.add_argument(
+        "--alpaca-requests-per-minute", type=int, default=180,
+        help="Proactive Alpaca request pacing; the Basic plan allows 200/min.",
+    )
     parser.add_argument("--skip-ownership", action="store_true", help="Skip Form 4 and 13D/13G extraction.")
     parser.add_argument("--skip-events", action="store_true", help="Skip 8-K and NT 10-K/Q forensic event extraction.")
     parser.add_argument("--top-n", type=int, default=100, help="Top N companies per strategy.")
@@ -512,6 +522,7 @@ def main(argv: list[str] | None = None) -> int:
         refresh_market=args.refresh_market,
         refresh_stooq=args.refresh_stooq,
         use_alpaca=args.alpaca,
+        alpaca_requests_per_minute=args.alpaca_requests_per_minute,
         skip_ownership=args.skip_ownership,
         skip_events=args.skip_events,
         top_n=args.top_n,

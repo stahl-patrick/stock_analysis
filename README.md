@@ -30,3 +30,7 @@ For tests that do not require live SEC access or an existing Edgar data cache:
 The excluded tests and notebooks can access the network, require existing local data, or
 write datasets. Read [tests/README.md](tests/README.md) and the notebook before running
 them. SEC requests require a valid identity and compliance with SEC access policies.
+
+For unattended refreshes, see [docs/homelab-schedule.md](docs/homelab-schedule.md); the
+[Dockerfile](Dockerfile) and [container/README.md](container/README.md) package the same
+scripts for the home-lab Docker host.

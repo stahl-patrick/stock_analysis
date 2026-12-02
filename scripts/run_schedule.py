@@ -1,10 +1,10 @@
 """Scheduled home-lab entry point for daily and weekly stock_analysis refreshes.
 
 Usage:
-    conda run -n stock-analysis python scripts/run_schedule.py daily
-    conda run -n stock-analysis python scripts/run_schedule.py weekly
-    conda run -n stock-analysis python scripts/run_schedule.py daily --no-download --skip-ownership
-    conda run -n stock-analysis python scripts/run_schedule.py weekly --from fundamentals
+    .venv/bin/python scripts/run_schedule.py daily
+    .venv/bin/python scripts/run_schedule.py weekly
+    .venv/bin/python scripts/run_schedule.py daily --no-download --skip-ownership
+    .venv/bin/python scripts/run_schedule.py weekly --from fundamentals
 """
 from __future__ import annotations
 

@@ -97,12 +97,12 @@ Two caveats:
 
 ## Notebook run order
 
-Use the `stock-analysis` conda kernel and check each notebook's parameter cell before
-running. SEC notebooks load `SEC_IDENTITY` from the process environment or the repository's
-ignored `.env` file (the environment takes precedence). Add `SEC_IDENTITY="Your Name you@example.com"`
-with your own contact details to `.env` (see [`.env.example`](../.env.example)); do not overwrite
-an existing `.env`. If needed, install the notebook dependency with
-`conda install -n stock-analysis -c conda-forge python-dotenv`.
+Use the project `.venv` kernel (see [../README.md](../README.md)) and check each notebook's
+parameter cell before running. SEC notebooks load `SEC_IDENTITY` from the process environment
+or the repository's ignored `.env` file (the environment takes precedence). Add
+`SEC_IDENTITY="Your Name you@example.com"` with your own contact details to `.env` (see
+[`.env.example`](../.env.example)); do not overwrite an existing `.env`. `python-dotenv` is a
+declared project dependency.
 Complete each producing step successfully before starting its consumers;
 existing parquet files and saved notebook outputs can belong to an older run.
 

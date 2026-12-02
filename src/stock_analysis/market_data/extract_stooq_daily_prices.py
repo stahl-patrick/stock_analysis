@@ -39,10 +39,15 @@ def normalize_stooq_daily_bars(
 
     if adjustment not in {"unknown", "raw", "all", "split", "dividend", "spin-off"}:
         raise ValueError(f"unsupported adjustment basis: {adjustment!r}")
+    trade_date = (
+        pl.col("trade_date").str.to_date()
+        if prices.schema["trade_date"] == pl.String
+        else pl.col("trade_date").cast(pl.Date)
+    )
     return (
         prices.with_columns(
             pl.col("ticker").str.to_uppercase().alias("ticker"),
-            pl.col("trade_date").cast(pl.Date).alias("trade_date"),
+            trade_date.alias("trade_date"),
             pl.col("open").cast(pl.Float64).alias("open"),
             pl.col("high").cast(pl.Float64).alias("high"),
             pl.col("low").cast(pl.Float64).alias("low"),
