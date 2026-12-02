@@ -4,28 +4,23 @@ Integration and unit tests for the stock_analysis package.
 
 ## Running Tests
 
+Set up the project environment as described in [the project README](../README.md).
+The following command excludes tests requiring network access or an existing SEC cache:
+
 ```bash
-# Activate environment
-conda activate stock-analysis
-
-# Install test dependencies
-pip install pytest
-
-# Run all tests
-pytest
-
-# Run specific test file
-pytest tests/test_extraction_integration.py
-
-# Run with verbose output
-pytest -v
+.venv/bin/python -m pytest --ignore=tests/test_extraction_integration.py --ignore=tests/test_bulk_company_basics.py
 ```
+
+Run individual tests with `.venv/bin/python -m pytest tests/<test_file>.py` after checking
+their requirements and effects. The full suite includes the tests described below.
 
 ## Test Files
 
 ### `test_extraction_integration.py`
 
 Integration tests for company facts extraction using real SEC filings.
+These tests currently set a placeholder SEC identity in code; replace it with a valid SEC
+identity before allowing network requests.
 
 **Key tests:**
 - `test_msft_company_facts_extraction` - Parametrized test that verifies extraction produces correct values for 4 known MSFT filings (3 10-Qs and 1 10-K from 2025). These values were manually verified and serve as regression guards.
@@ -46,3 +41,9 @@ The test fixtures use real MSFT filings:
 - `0000950170-25-010491` - 10-Q for period 2024-12-31 (Q2 FY2025)
 
 These filings are fetched from SEC or local storage during test runs (network access required if not cached).
+
+### `test_bulk_company_basics.py`
+
+These tests read the MSFT Company Facts file and ticker reference under
+`~/data/edgar/`; they require that cache to exist. Their output is written to pytest's
+temporary directories.

@@ -33,17 +33,16 @@ data-model docs.
 
 ## Engineering conventions
 
-Detailed engineering guidance (KISS rule, conda environment, edgartools API, extraction strategy,
+Detailed engineering guidance (KISS rule, Python environment, edgartools API, extraction strategy,
 storage/caching, coding conventions) lives in
 [.github/copilot-instructions.md](.github/copilot-instructions.md). Follow it. Highlights:
 
 - **KISS is a primary rule.** Prefer a few explicit, importable functions over hidden
   orchestration. Notebooks are the orchestration surface.
-- Use the **`stock-analysis` conda environment** exclusively. No venv/virtualenv. Each shell
-  starts fresh, so `conda activate` does not persist between commands — prefix each command with
-  `conda run -n stock-analysis …` instead (e.g. `conda run -n stock-analysis python -m pytest`).
-- Consult the edgartools source (`/home/jpps/code/github_repos/edgartools`) before assuming API
-  behavior.
+- Use the repository's `.venv` and declared dependencies; see [README.md](README.md) for
+  setup and a safe offline test command. Invoke `.venv/bin/python` directly in fresh shells.
+- Consult the sibling `../edgartools` source before assuming API behavior, and check
+  whether its version matches the installed package.
 - `from __future__ import annotations` + full type hints in project modules. Outputs go under
   `data/`. CIK zero-padded to 10 digits.
 

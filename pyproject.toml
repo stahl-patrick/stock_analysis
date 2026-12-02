@@ -8,14 +8,16 @@ version = "0.1.0"
 description = "Local SEC filing company facts extraction"
 requires-python = ">=3.11"
 dependencies = [
-    "edgartools",
+    "edgartools==5.45.1",
     "pandas",
     "polars",
     "pyarrow",
+    "requests",
 ]
 
 [project.optional-dependencies]
 dev = [
+    "ipykernel",
     "pytest>=7.0",
 ]
 

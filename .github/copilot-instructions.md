@@ -27,21 +27,20 @@ For the first iteration:
 
 ## Environment
 
-Use the **`stock-analysis` conda environment** exclusively. Do not suggest or create venv, virtualenv, or any other Python environment.
-
-Prefer `conda run -n stock-analysis …` so each command is self-contained — a fresh shell does not
-retain a previous `conda activate`:
+Use the repository's `.venv` and declared dependencies; see
+[`README.md`](../README.md) for setup. Prefer invoking its interpreter directly so each
+command is self-contained:
 
 ```bash
-conda run -n stock-analysis python data_getters/exchange_rates.py
-conda run -n stock-analysis python -m pytest
+.venv/bin/python -m pytest --ignore=tests/test_extraction_integration.py --ignore=tests/test_bulk_company_basics.py
 ```
 
-For an interactive terminal you can still `conda activate stock-analysis` once and reuse it.
+Project dependencies are listed in `pyproject.toml`. Check the environment for the installed
+`edgartools` version rather than assuming it matches the source checkout.
 
-Key installed packages: `edgartools==5.36.0`, `pandas`, `pyarrow`, `pydantic`, `requests`, `httpx`, `rich`.
-
-The full `edgartools` source is at `/mnt/c/code/playground/edgartools` and `/home/jpps/code/github_repos/edgartools` in this workspace context. Consult it before assuming API behavior.
+The `edgartools` source checkout is the sibling `../edgartools` directory relative to the
+`stock_analysis` repository root. Consult it before assuming API behavior, accounting for
+any version differences.
 
 ## Target Local Flow
 
@@ -119,12 +118,13 @@ Use accession number as `submission_number` everywhere.
 4. **Error tracking**: Records extraction failures in `extraction_errors` with reasons.
 
 **EdgarTools standardization reference:**
-- Main module: `/home/jpps/code/github_repos/edgartools/edgar/xbrl/standardization/`
+- Main module: `../edgartools/edgar/xbrl/standardization/` (relative to the repository root)
 - Core concepts: `StandardConcept` enum (80+ standard financial concepts)
 - Mapping store: `MappingStore` class maps standard names to XBRL concept sets
 - Company variations: Handles concept differences across companies (e.g., `us-gaap:Revenues` vs `us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax`)
 
-Consult edgartools source at `/home/jpps/code/github_repos/edgartools` before modifying extraction logic or adding new facts.
+Consult the sibling `../edgartools` source before modifying extraction logic or adding new
+facts, checking for version differences.
 
 ## Local Storage
 
@@ -191,7 +191,7 @@ current = get_current_filings(form="10-K", page_size=40)
 
 `get_filings()` date/year parameters are calendar filing dates, not fiscal periods.
 
-**Key edgartools source locations** (`/home/jpps/code/github_repos/edgartools`):
+**Key edgartools source locations** (relative to the sibling `../edgartools` checkout):
 
 | Area | Location |
 |------|----------|
