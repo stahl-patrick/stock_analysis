@@ -26,13 +26,14 @@ UID, and `.env` readable by it. Configuration is never copied into the image.
 
 [constraints.txt](constraints.txt) pins the versions of the development `.venv` in which the
 offline test suite passed (`pip freeze --exclude-editable`, including the `app` and `dev`
-extras, plus `polars-runtime-compat`). A constraints file only pins packages that are actually
+extras). A constraints file only pins packages that are actually
 installed, so development-only entries are harmless. Regenerate it after dependency upgrades
 and a passing test run.
 
-The image also installs `polars-runtime-compat`. The home-lab Docker VM's virtual CPU type does
-not expose AVX/AVX2/FMA, and the default Polars runtime then crashes with an illegal instruction
-(exit 132). The compatibility runtime is slower; it can be dropped if the VM exposes the host CPU.
+The image uses the default Polars runtime, which requires a CPU with AVX2/FMA. The home-lab
+Docker VM uses the `host` CPU type for this. On a virtual CPU without those instructions (such as
+Proxmox's `x86-64-v2-AES`), Polars crashes with an illegal instruction (exit 132); add
+`polars-runtime-compat` to the `pip install` in the [Dockerfile](../Dockerfile) for such a host.
 
 ## Running
 

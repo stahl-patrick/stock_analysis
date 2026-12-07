@@ -10,9 +10,7 @@ WORKDIR /app
 COPY container/constraints.txt container/constraints.txt
 COPY pyproject.toml README.md ./
 COPY src src
-# The Docker VM's virtual CPU (x86-64-v2) lacks AVX/AVX2/FMA, which the default Polars
-# runtime requires; the compat runtime takes precedence when installed.
-RUN pip install --constraint container/constraints.txt . polars-runtime-compat \
+RUN pip install --constraint container/constraints.txt . \
     && useradd --uid 10001 --no-create-home --home-dir /nonexistent app
 
 

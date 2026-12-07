@@ -97,4 +97,3 @@ uvicorn==0.55.0
 watchdog==7.1.1
 wcwidth==0.9.5
 websockets==17.4
-polars-runtime-compat==2.2.0
