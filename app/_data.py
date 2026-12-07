@@ -40,9 +40,11 @@ def _mtime(name: str) -> float:
     return path.stat().st_mtime if path.exists() else 0.0
 
 
-@st.cache_data(show_spinner=False, max_entries=32)
+@st.cache_resource(show_spinner=False, max_entries=16)
 def _read_parquet(path: str, modified: float) -> pl.DataFrame:
-    # `modified` is part of the cache key so refreshed files are re-read.
+    # `modified` is part of the cache key so refreshed files are re-read. cache_resource
+    # shares one frame across reruns and sessions; cache_data would unpickle a full copy of
+    # the table on every call. Polars operations return new frames, so sharing is safe.
     return pl.read_parquet(path)
 
 
