@@ -17,7 +17,7 @@ explanation instead of an error. All pages end with a research-only disclaimer.
 
 | Page | Reads | What it shows |
 |---|---|---|
-| Home | `run_status.json`, table presence | Links to the pages and the status of the last scheduled refresh. |
+| Home | `run_status.json`, `run_history.json`, table presence & mtimes | Links to the pages, the status of the last scheduled refresh, a table of the last 5 scheduled executions (timestamps, mode, status, duration, steps, error), and an expandable per-table latest sync times view. |
 | Watchlist | `watchlist`, `quality` (optional, for P/E & P/S) | For each strategy, a table of the picks (rows) and selection features (columns). Each cell shows the raw value, coloured by its sector percentile (grey = missing input, scored as a neutral 50th percentile). Hovering or focusing a cell shows the percentile, peer count, weight and contribution; headers explain the feature. A stacked bar chart splits each score into feature contributions, and a detail view explains one pick with its market/valuation context (including P/E TTM, P/S TTM, FCF yield, 12-1 momentum) above a full-width feature breakdown table. Tickers link to the company page. A warning appears when companies were ranked against fewer than 10 sector peers. |
 | Learn: financial statements | `basics`, `companies` | Income statement, balance sheet and cash-flow statement for any company in `basics`, laid out like the documents (quarterly or annual). Hovering or focusing a line shows its glossary entry (definition, why it matters, XBRL source concepts, caveats); hovering a value shows its period and filing provenance, or the formula and inputs for calculated lines. Key ratios and a balance-sheet identity check follow. |
 | Company analysis | `basics`, `quality`, `red_flags`, `market_quarterly`, `daily_prices`, `watchlist`, `companies` | Header with watchlist membership and active red flags, latest-vs-year-earlier KPIs, sector percentiles, and time-series charts for revenue and earnings, margins, growth, quality, cash versus earnings, balance sheet, risk scores (with flag thresholds) and market data. |
@@ -35,6 +35,7 @@ parameter, so links can preselect a company.
 | [build_company_timeseries.py](../src/stock_analysis/dashboard/build_company_timeseries.py) | `build_company_timeseries()`: one row per period joining `basics`, quality, red-flag and market facts, plus TTM margins, leverage and date-matched year-over-year changes. |
 | [company_sector_percentiles.py](../src/stock_analysis/dashboard/company_sector_percentiles.py) | A company's latest percentile within its sector for key metrics; missing stays missing. |
 | [format_values.py](../src/stock_analysis/dashboard/format_values.py) | Display formatting; missing values render as "—", never as zero. |
+| [run_history.py](../src/stock_analysis/dashboard/run_history.py) | Formats recent scheduled executions (`run_history.json` with fallback to `run_status.json`) and per-table sync timestamps for the Home page. |
 
 Hover overlays are pure CSS (`:hover`/`:focus`, keyboard-focusable) rendered with `st.html`,
 which does not run JavaScript. All data-derived text is HTML-escaped.

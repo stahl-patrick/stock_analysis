@@ -79,6 +79,26 @@ def load_run_status() -> dict[str, Any] | None:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def load_run_history() -> list[dict[str, Any]]:
+    path = DATA_DIR / "run_history.json"
+    if not path.exists():
+        return []
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [entry for entry in loaded if isinstance(entry, dict)] if isinstance(loaded, list) else []
+
+
+def table_modified_times() -> dict[str, float | None]:
+    """Return file mtime (epoch seconds) for each modelled table, or None if missing."""
+    result: dict[str, float | None] = {}
+    for name, rel_path in TABLES.items():
+        path = DATA_DIR / rel_path
+        result[name] = path.stat().st_mtime if path.exists() else None
+    return result
+
+
 @st.cache_data(show_spinner=False)
 def _company_options(basics_modified: float, companies_modified: float) -> pl.DataFrame:
     basics = load_table("basics")

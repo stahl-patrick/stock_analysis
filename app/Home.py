@@ -1,8 +1,14 @@
 from __future__ import annotations
 
+import polars as pl
 import streamlit as st
 
 import _data
+from stock_analysis.dashboard.run_history import (
+    format_utc_timestamp,
+    summarize_recent_runs,
+    summarize_table_syncs,
+)
 
 st.set_page_config(page_title="Stock analysis", layout="wide")
 st.title("Stock analysis")
@@ -24,19 +30,32 @@ with pages[2]:
 
 st.subheader("Data status")
 status = _data.load_run_status()
-if status is None:
+recent_runs = summarize_recent_runs(_data.load_run_history(), status, limit=5)
+if status is None and not recent_runs:
     st.info("No scheduled refresh status found yet.")
 else:
-    cols = st.columns(3)
-    cols[0].metric("Last scheduled refresh", status.get("status", "unknown"))
-    cols[1].metric("Mode", status.get("mode", "—"))
-    cols[2].metric("Finished (UTC)", str(status.get("finished_at", "—"))[:16].replace("T", " "))
-    if status.get("status") == "failed":
-        st.error(f"The last refresh failed: {status.get('error', 'unknown error')}")
+    if status is not None:
+        cols = st.columns(3)
+        cols[0].metric("Last scheduled refresh", status.get("status", "unknown"))
+        cols[1].metric("Mode", status.get("mode", "—"))
+        cols[2].metric("Finished (UTC)", format_utc_timestamp(status.get("finished_at")))
+        if status.get("status") == "failed":
+            st.error(f"The last refresh failed: {status.get('error', 'unknown error')}")
 
-missing = [name for name in _data.TABLES if not _data.table_exists(name)]
-st.caption(f"Data directory: `{_data.DATA_DIR}`")
+    st.markdown("**Recent scheduled executions (last 5)**")
+    st.dataframe(pl.DataFrame(recent_runs), hide_index=True, width="stretch")
+
+table_mtimes = _data.table_modified_times()
+missing = [name for name, mtime in table_mtimes.items() if mtime is None]
 if missing:
     st.warning("Missing tables: " + ", ".join(missing))
+
+with st.expander("Latest table sync times", expanded=False):
+    st.dataframe(
+        pl.DataFrame(summarize_table_syncs(table_mtimes)),
+        hide_index=True,
+        width="stretch",
+    )
+    st.caption(f"Data directory: `{_data.DATA_DIR}`")
 
 st.caption(_data.DISCLAIMER)

@@ -147,6 +147,53 @@ def test_run_schedule_executes_ordered_steps_and_writes_status(
     )
     assert called == ["fundamentals:dl=False", "watchlist"]
 
+    history_path = tmp_path / "data" / "modelled" / "run_history.json"
+    assert history_path.exists()
+    history = json.loads(history_path.read_text(encoding="utf-8"))
+    assert len(history) == 2
+    assert history[0]["steps_completed"] == ["fundamentals", "watchlist"]
+    assert history[1]["steps_completed"] == ["companies", "fundamentals", "watchlist"]
+
+
+def test_run_schedule_records_failures_and_seeds_from_prior_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    status_path = tmp_path / "data" / "modelled" / "run_status.json"
+    status_path.parent.mkdir(parents=True, exist_ok=True)
+    status_path.write_text(
+        json.dumps(
+            {
+                "mode": "weekly",
+                "status": "ok",
+                "started_at": "2026-12-01T05:00:00+00:00",
+                "finished_at": "2026-12-01T05:20:00+00:00",
+                "steps_planned": ["companies"],
+                "steps": {"companies": {"duration_seconds": 1200.0}},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def _boom(**kwargs: Any) -> dict[str, Any]:
+        raise RuntimeError("network down")
+
+    monkeypatch.setattr(run_schedule, "refresh_fundamentals", _boom)
+
+    with pytest.raises(RuntimeError, match="network down"):
+        run_schedule.run_schedule(
+            "daily",
+            lock_path=tmp_path / "test.lock",
+            project_root=tmp_path,
+        )
+
+    history = json.loads((tmp_path / "data" / "modelled" / "run_history.json").read_text(encoding="utf-8"))
+    assert len(history) == 2
+    assert history[0]["status"] == "failed"
+    assert history[0]["error"] == "RuntimeError: network down"
+    assert history[0]["steps_completed"] == []
+    assert history[1]["mode"] == "weekly"
+    assert history[1]["status"] == "ok"
+
 
 def test_corporate_actions_step_runs_only_with_alpaca(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

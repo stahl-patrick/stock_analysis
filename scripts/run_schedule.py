@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import json
 import logging
 import time
 from contextlib import contextmanager
@@ -31,6 +32,55 @@ _MODE_STEPS: dict[str, tuple[str, ...]] = {
     "daily": ("fundamentals", "watchlist", "corporate_actions"),
     "weekly": ("companies", "fundamentals", "watchlist", "corporate_actions"),
 }
+RUN_HISTORY_LIMIT = 50
+
+
+def _summarize_run(record: dict[str, Any], duration_seconds: float | None = None) -> dict[str, Any]:
+    if duration_seconds is None:
+        steps = record.get("steps") or {}
+        if isinstance(steps, dict) and steps:
+            duration_seconds = sum(
+                float(step["duration_seconds"])
+                for step in steps.values()
+                if isinstance(step, dict) and step.get("duration_seconds") is not None
+            )
+    return {
+        "mode": record.get("mode"),
+        "status": record.get("status"),
+        "started_at": record.get("started_at"),
+        "finished_at": record.get("finished_at"),
+        "duration_seconds": round(duration_seconds, 2) if duration_seconds is not None else None,
+        "steps_planned": list(record.get("steps_planned") or []),
+        "steps_completed": list((record.get("steps") or {}).keys()),
+        "error": record.get("error"),
+    }
+
+
+def _persist_run_status(
+    record: dict[str, Any],
+    duration_seconds: float,
+    status_path: Path,
+    history_path: Path,
+) -> None:
+    history: list[dict[str, Any]] = []
+    if history_path.exists():
+        try:
+            loaded = json.loads(history_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, list):
+                history = [entry for entry in loaded if isinstance(entry, dict)]
+        except (OSError, ValueError):
+            history = []
+    elif status_path.exists():
+        try:
+            previous = json.loads(status_path.read_text(encoding="utf-8"))
+            if isinstance(previous, dict) and previous.get("started_at") != record.get("started_at"):
+                history = [_summarize_run(previous)]
+        except (OSError, ValueError):
+            history = []
+
+    updated_history = [_summarize_run(record, duration_seconds), *history][:RUN_HISTORY_LIMIT]
+    write_json_atomic(record, status_path)
+    write_json_atomic(updated_history, history_path)
 
 
 @contextmanager
@@ -77,7 +127,9 @@ def run_schedule(
     """Run the scheduled steps in order under a non-blocking lock and persist run_status.json."""
     steps = _steps_to_run(mode, start_from, use_alpaca)
     status_path = project_root / "data" / "modelled" / "run_status.json"
+    history_path = project_root / "data" / "modelled" / "run_history.json"
     started_at = datetime.now(timezone.utc)
+    run_t0 = time.monotonic()
     record: dict[str, Any] = {
         "mode": mode,
         "steps_planned": list(steps),
@@ -137,11 +189,11 @@ def run_schedule(
             record["status"] = "failed"
             record["error"] = f"{type(exc).__name__}: {exc}"
             record["finished_at"] = datetime.now(timezone.utc).isoformat()
-            write_json_atomic(record, status_path)
+            _persist_run_status(record, time.monotonic() - run_t0, status_path, history_path)
             raise
 
         record["finished_at"] = datetime.now(timezone.utc).isoformat()
-        write_json_atomic(record, status_path)
+        _persist_run_status(record, time.monotonic() - run_t0, status_path, history_path)
         logger.info("Schedule %s finished successfully -> %s", mode, status_path)
         return record
 

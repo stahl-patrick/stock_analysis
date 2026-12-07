@@ -42,9 +42,11 @@ writes multiple files is not an atomic transaction across those files.
 ```
 
 `run_schedule.py` holds an exclusive non-blocking `flock` lock (`/tmp/stock_analysis_refresh.lock`)
-so overlapping runs exit cleanly instead of colliding, and writes a structured summary to
+so overlapping runs exit cleanly instead of colliding, writes a structured summary to
 `data/modelled/run_status.json` (status, per-step durations, watchlist additions/removals, and
-recent forensic filing events).
+recent forensic filing events), and prepends a compact summary to
+`data/modelled/run_history.json` (retaining up to 50 runs so the dashboard Home page can display
+recent executions).
 
 With `--alpaca`, the watchlist step fetches Alpaca SIP daily bars for the primary ticker of
 every company with fundamentals (plus the benchmark `IVV`), then rebuilds the market models;
