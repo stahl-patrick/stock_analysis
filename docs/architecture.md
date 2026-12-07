@@ -267,8 +267,12 @@ the "live" monitoring layer, and both feed the dashboard.
 
 [`app/`](../app/) is a read-only Streamlit app over `data/modelled/`: watchlist explanations
 (per-feature sector percentiles and score contributions), a financial-statement learning page
-built from `basics`, and single-company time series. Its logic lives in
-`src/stock_analysis/dashboard/`. See [dashboard.md](dashboard.md).
+built from `basics`, single-company time series, and a single selector-driven activist
+campaign case-study page. The latter uses a small curated catalog in `reference/activism/`,
+joins campaigns to quarterly `basics`, and compares dividend-adjusted target/IVV prices when
+both series exist. Its initial campaign rows are explicitly unreviewed research candidates.
+Dashboard logic lives in `src/stock_analysis/dashboard/` and `src/stock_analysis/activism/`.
+See [dashboard.md](dashboard.md) and the [activism data model](data-models/activist-campaigns.md).
 
 ## Power BI semantic model
 

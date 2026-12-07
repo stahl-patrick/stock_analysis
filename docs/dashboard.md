@@ -21,6 +21,7 @@ explanation instead of an error. All pages end with a research-only disclaimer.
 | Watchlist | `watchlist`, `quality` (optional, for P/E & P/S) | For each strategy, a table of the picks (rows) and selection features (columns). Each cell shows the raw value, coloured by its sector percentile (grey = missing input, scored as a neutral 50th percentile). Hovering or focusing a cell shows the percentile, peer count, weight and contribution; headers explain the feature. A stacked bar chart splits each score into feature contributions, and a detail view explains one pick with its market/valuation context (including P/E TTM, P/S TTM, FCF yield, 12-1 momentum) above a full-width feature breakdown table. Tickers link to the company page. A warning appears when companies were ranked against fewer than 10 sector peers. |
 | Learn: financial statements | `basics`, `companies` | Income statement, balance sheet and cash-flow statement for any company in `basics`, laid out like the documents (quarterly or annual). Hovering or focusing a line shows its glossary entry (definition, why it matters, XBRL source concepts, caveats); hovering a value shows its period and filing provenance, or the formula and inputs for calculated lines. Key ratios and a balance-sheet identity check follow. |
 | Company analysis | `basics`, `quality`, `red_flags`, `market_quarterly`, `daily_prices`, `watchlist`, `companies` | Header with watchlist membership and active red flags, latest-vs-year-earlier KPIs, sector percentiles, and time-series charts for revenue and earnings, margins, growth, quality, cash versus earnings, balance sheet, risk scores (with flag thresholds) and market data. |
+| Activist campaigns | Curated `reference/activism/{campaigns,events,people}.csv`, filtered scans of `basics` and `daily_prices` | One page with a campaign selector, SEC-verified event timeline (with event and filing dates plus accession links), key people table, selected quarterly financial metric with a `filing_date < start_date` baseline, and dividend-adjusted target-vs-IVV return when overlapping data exist. Missing coverage is not imputed. See [activist campaign data model](data-models/activist-campaigns.md). |
 
 The company picker is shared: the selected company is kept in the session and the `?cik=` query
 parameter, so links can preselect a company.
@@ -54,5 +55,11 @@ which does not run JavaScript. All data-derived text is HTML-escaped.
   companies have none and are not ranked. The page warns when a sector has fewer than 10 peers.
 - The company page charts the split/dividend-adjusted (`all`) close of the primary series from a
   single source; SIP history begins in 2016.
+- The activist page uses filtered `pl.scan_parquet` queries (one company/ticker pair at a
+  time) rather than loading whole tables. Its pre-campaign baseline requires
+  `filing_date < start_date` to avoid look-ahead, and warns when the baseline is stale. Its
+  total-return comparison starts at the first common observed target/IVV date. Exxon Mobil
+  (`0000034088`) currently lacks bulk fundamentals and prices due to a ticker-CIK
+  reassignment (`0002115436`).
 - Financial companies have several red-flag checks disabled by design; the company page lists
   them rather than implying "no flags".
