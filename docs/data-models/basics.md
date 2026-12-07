@@ -57,6 +57,14 @@ Normalized to a single discrete quarter: 10-K annual figures are reduced to disc
 cumulative YTD 10-Q cash flow is reduced to a discrete quarter. See
 [building-blocks.md](building-blocks.md) for the normalization rules.
 
+In the bulk pipeline each synonym tag is quarterized separately (EdgarTools
+`TTMCalculator`). When a filer moves a line to another tag mid-year (e.g. AMETEK's nine
+months under `RevenueFromContractWithCustomerExcludingAssessedTax` and its fiscal year under
+`…IncludingAssessedTax`), no single tag can derive that Q4. Such gaps alone are then filled
+from the combined facts of the tags that act as aliases for that company: tags that report
+the same latest amount (within 0.5%) wherever they cover the same period. Tags with
+different amounts (e.g. Mastercard's gross versus net revenue) are never combined.
+
 | Attribute | Notes |
 |---|---|
 | `revenue`, `net_income`, `operating_income`, `operating_cash_flow` | Core flow metrics. |

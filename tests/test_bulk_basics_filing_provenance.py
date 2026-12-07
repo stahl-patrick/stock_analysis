@@ -84,3 +84,49 @@ def test_bulk_basics_filing_date_is_first_report_of_the_quarter(tmp_path: Path) 
     # latest (restated) one.
     assert provenance(date(2023, 3, 31)) == (date(2024, 5, 3), "A5", "10-Q")
     assert rows[date(2023, 3, 31)]["revenue"] == 105
+
+
+def test_bulk_basics_derive_a_quarter_across_a_retagged_concept(tmp_path: Path) -> None:
+    """A filer that moves a line to another synonym tag mid-year keeps its quarter, but
+    a tag that reports a different amount for the same period is never combined."""
+    def series(concept_ytd: str, concept_fy: str, extra: dict | None = None) -> dict:
+        facts = {
+            concept_ytd: [
+                _fact("2023-01-01", "2023-03-31", 100, "Q1", 2023, "Q1", "10-Q", "2023-05-05"),
+                _fact("2023-01-01", "2023-06-30", 210, "Q2", 2023, "Q2", "10-Q", "2023-08-04"),
+                _fact("2023-01-01", "2023-09-30", 330, "Q3", 2023, "Q3", "10-Q", "2023-11-03"),
+                _fact("2024-01-01", "2024-03-31", 140, "Q5", 2024, "Q1", "10-Q", "2024-05-03"),
+            ],
+        }
+        facts.setdefault(concept_fy, []).append(
+            _fact("2023-01-01", "2023-12-31", 460, "K", 2023, "FY", "10-K", "2024-02-20")
+        )
+        for concept, records in (extra or {}).items():
+            facts.setdefault(concept, []).extend(records)
+        return {c: {"label": c, "units": {"USD": r}} for c, r in facts.items()}
+
+    revenue = series(
+        "RevenueFromContractWithCustomerExcludingAssessedTax",
+        "RevenueFromContractWithCustomerIncludingAssessedTax",
+    )
+    # A different measure (Revenues) for overlapping periods must not be treated as an alias.
+    conflicting = {"Revenues": [_fact("2023-01-01", "2023-03-31", 150, "Q1", 2023, "Q1", "10-Q", "2023-05-05")]}
+    payload = {"cik": 7654321, "facts": {"us-gaap": {
+        **revenue,
+        **series("NetIncomeLoss", "NetIncomeLoss"),
+        **series("OperatingIncomeLoss", "OperatingIncomeLoss"),
+        **series("NetCashProvidedByUsedInOperatingActivities", "NetCashProvidedByUsedInOperatingActivities"),
+    }}}
+    source_directory = tmp_path / "companyfacts"
+    source_directory.mkdir()
+    (source_directory / "CIK0007654321.json").write_text(json.dumps(payload))
+    summary = extract_bulk_company_basics(source_directory, tmp_path / "basics.parquet", publicly_traded_only=False)
+    revenue_by_period = dict(pl.read_parquet(summary.output_path).select("period_end", "revenue").iter_rows())
+    assert revenue_by_period[date(2023, 12, 31)] == 130
+
+    payload["facts"]["us-gaap"].update(
+        {c: {"label": c, "units": {"USD": r}} for c, r in conflicting.items()}
+    )
+    (source_directory / "CIK0007654321.json").write_text(json.dumps(payload))
+    summary = extract_bulk_company_basics(source_directory, tmp_path / "basics2.parquet", publicly_traded_only=False)
+    assert summary.skip_reasons == {"non_contiguous_common_quarters": 1}

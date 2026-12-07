@@ -385,15 +385,22 @@ def _quarterize_metric(
     `TTMCalculator` keeps the most recently filed fact per period, usually a later
     report's comparative column, so the original report is taken from the raw facts.
     A fact filed before its period ends is invalid and never counts as the first report.
+    Quarters are derived per tag first; gaps are then filled across alias tags.
     """
     quarterized: dict[date, tuple[int, FinancialFact]] = {}
     first_reported: dict[date, FinancialFact] = {}
     facts_by_taxonomy = payload.get("facts", {})
+    alias_facts: list[FinancialFact] = []
+    alias_values: list[dict[tuple[date | None, date], float]] = []
 
     for priority, concept in enumerate(concepts):
         concept_facts = _read_concept_facts(facts_by_taxonomy, concept)
         if not concept_facts:
             continue
+        latest_values = _latest_values(concept_facts)
+        if all(_agree(latest_values, other) for other in alias_values):
+            alias_values.append(latest_values)
+            alias_facts.extend(concept_facts)
         for fact in concept_facts:
             if (
                 fact.period_type != "duration"
@@ -420,7 +427,40 @@ def _quarterize_metric(
             if existing_key is None or candidate_key > existing_key:
                 quarterized[fact.period_end] = (priority, fact)
 
-    return {period_end: item[1] for period_end, item in quarterized.items()}, first_reported
+    selected = {period_end: item[1] for period_end, item in quarterized.items()}
+    if len(alias_values) > 1:
+        # A filer that moved the line to another synonym tag mid-year (e.g. nine months
+        # under one tag, the fiscal year under another) leaves a quarter no single tag can
+        # derive. Fill only those gaps from the combined facts of tags that never disagree.
+        try:
+            combined = TTMCalculator(alias_facts).quarterize()
+        except (TypeError, ValueError):
+            combined = []
+        for fact in combined:
+            if fact.period_end is not None and fact.numeric_value is not None:
+                selected.setdefault(fact.period_end, fact)
+    return selected, first_reported
+
+
+def _latest_values(facts: list[FinancialFact]) -> dict[tuple[date | None, date], float]:
+    latest: dict[tuple[date | None, date], FinancialFact] = {}
+    for fact in facts:
+        key = (fact.period_start, fact.period_end)
+        if key not in latest or _report_order(fact) > _report_order(latest[key]):
+            latest[key] = fact
+    return {key: fact.numeric_value for key, fact in latest.items()}
+
+
+def _agree(
+    left: dict[tuple[date | None, date], float],
+    right: dict[tuple[date | None, date], float],
+) -> bool:
+    """True when two tags report the same amount wherever they cover the same period."""
+    return all(
+        abs(value - right[key]) <= 0.005 * max(abs(value), abs(right[key]), 1.0)
+        for key, value in left.items()
+        if key in right
+    )
 
 
 def _align_instant_metric(
