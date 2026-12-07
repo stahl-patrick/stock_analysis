@@ -1,15 +1,27 @@
 from __future__ import annotations
 
+import os
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 import polars as pl
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
-CAMPAIGN_PATH = PROJECT_ROOT / "reference" / "activism" / "campaigns.csv"
-EVENT_PATH = PROJECT_ROOT / "reference" / "activism" / "events.csv"
-PEOPLE_PATH = PROJECT_ROOT / "reference" / "activism" / "people.csv"
+
+def _default_reference_dir() -> Path:
+    if override := os.environ.get("STOCK_ANALYSIS_REFERENCE_DIR"):
+        return Path(override)
+    for root in (Path(__file__).resolve().parents[3], Path.cwd()):
+        candidate = root / "reference" / "activism"
+        if candidate.exists():
+            return candidate
+    return Path(__file__).resolve().parents[3] / "reference" / "activism"
+
+
+REFERENCE_DIR = _default_reference_dir()
+CAMPAIGN_PATH = REFERENCE_DIR / "campaigns.csv"
+EVENT_PATH = REFERENCE_DIR / "events.csv"
+PEOPLE_PATH = REFERENCE_DIR / "people.csv"
 
 
 def load_campaign_catalog(

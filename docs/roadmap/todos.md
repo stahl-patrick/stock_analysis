@@ -152,6 +152,43 @@ only need explicit entry/review dates to avoid look-ahead bias.
 - 24–36 month horizons cover only ~3 non-overlapping periods since 2017; treat results as
   directional research evidence, not statistical proof.
 
+## TODO-10 — Activist campaign case studies follow-ons
+Built: single selector-driven Streamlit page (`app/pages/4_Activist_campaigns.py`), curated
+SEC-verified catalog of 5 pilot campaigns / 28 events / 22 key people (`reference/activism/`),
+filtered-scan `basics` (`filing_date < start_date` baseline) and `daily_prices` target-vs-IVV
+total-return comparison (see [../data-models/activist-campaigns.md](../data-models/activist-campaigns.md)
+and the full staged plan in [activist-campaigns.md](activist-campaigns.md)). Remaining:
+
+1. **Stage 3 — Reusable SEC event extraction:**
+   - Maintain a curated activist fund CIK list (shared with strategy S6 / TODO-4 13F).
+   - Extend 13D extraction to retain Item 4 purpose text, Item 5(c) recent trades, and EX-99
+     letters (plus legacy HTML/text parsing for pre-Dec 2024 `SC 13D` filings).
+   - Add `extract_activism_events(cik)` combining 13D/13D-A, `edgar.proxy` contested proxy
+     filings (`PREC14A`/`DEFC14A`/`DFAN14A`/`DEFA14A`/`PX14A6G`), expanded `8-K` items
+     (`1.01`, `2.01`, `2.05`, `5.02`, `5.03`, `5.07`, `8.01`), and Section 16 Forms 3/4/5
+     (strictly where the filer is a Section 16 reporting person — never as a general
+     sub-10% trading feed).
+   - Publish a reviewable candidate/event dataset with human review status.
+2. **Stage 4 — Campaign-relative financials & peer comparison:**
+   - Build a campaign-relative quarterly panel (T−4 to T+12 quarters around T0) covering
+     revenue growth, operating/gross margins, FCF, ROA, leverage, capex, share count, and
+     buybacks/dividends with period-end and filing-date provenance.
+   - Add event-window excess returns (e.g. ±20 trading days around launch/13D) and matched
+     sector/size peer benchmarks before making attribution claims.
+   - Resolve historical CIK/ticker reassignment gaps (e.g. Exxon Mobil `0000034088` vs
+     `0002115436` missing from bulk `basics` and `daily_prices`).
+3. **Tier 2 — Additional external sources (after Tier 1 Stages 3–4):**
+   - Historical news via Alpaca News API (Benzinga) and/or GDELT for press attention/headlines.
+   - Quarterly 13F positions (`edgar.thirteenf`, coordinated with TODO-4 / TODO-8) for
+     sub-10% stakes and institutional holder shifts.
+   - Campaign websites via Wayback Machine (CDX API), FINRA short interest, and ISS/Glass
+     Lewis mentions extracted from proxy filings.
+   - Scheduled EDGAR index scanning for known activists into a human review queue.
+4. **Tier 3 — Paywalled / unavailable gaps (document explicitly, do not impute):**
+   - Commercial activism databases (FactSet SharkRepellent, Diligent/Activist Insight),
+     paywalled analyst estimates/transcripts, X/Twitter, and private engagements or sub-10%
+     inter-filing trades.
+
 ## TODO-6 — Storage/reconciliation evolutions (deferred by design)
 Rationale and recommended approaches are captured in
 [../architecture.md](../architecture.md#design-decisions-captured-for-the-future). Not

@@ -20,6 +20,7 @@ FROM base AS app
 RUN pip install --constraint container/constraints.txt streamlit
 COPY .streamlit .streamlit
 COPY app app
+COPY reference reference
 
 ENV HOME=/tmp \
     STOCK_ANALYSIS_DATA_DIR=/srv/stock-analysis/data/modelled
