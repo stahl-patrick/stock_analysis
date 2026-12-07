@@ -35,8 +35,10 @@ rows. Alpaca's default `data_quality=complete` excludes unprocessed, incomplete 
 | `special`, `foreign`, `sub_type`, `currency` | Dividend flags (`sub_type`: `interest`, `return_of_capital`) and payment currency. |
 | `source` | `alpaca`. |
 
-Alpaca does not document its rate fields; the interpretation above was checked against
-real records (see the validation note at the end). Alpaca gives no guarantee on how quickly new actions appear.
+Responses group records under plural keys (`cash_dividends`); they are stored under the
+request type names above. Alpaca does not document its rate fields; the interpretation above
+was checked against real records (see [Validation](#validation)). Alpaca gives no guarantee on
+how quickly new actions appear.
 
 ## `total_return`
 
@@ -76,13 +78,32 @@ end; its date is the effective date, else the payable date, else the process dat
 | `status` | `delisted`, `renamed`, `active` (priced within 10 days of the refresh end date), `stopped_trading` (prices end earlier with no known action: an unexplained gap), or `no_prices`. |
 | `first_trade_date`, `last_trade_date` | Observed raw-bar span in the selected source. |
 | `end_date`, `end_action_type`, `end_action_id`, `terminal_action_count` | The action that ended the listing and how many terminal actions the symbol has. |
+| `consideration_ambiguous` | True when the symbol has terminal actions of different types within 31 days of its end. Alpaca records a cash-or-stock election (e.g. VMW → AVGO: $142.50 or 0.252 AVGO, prorated) as separate legs, so no single leg is the holder's outcome. |
 | `successor_symbol`, `successor_shares_per_share`, `cash_rate` | Consideration per old share. |
 | `successor_close_date`, `successor_close` | Acquirer's raw close on or before the end date, when priced. |
 | `last_close_date`, `last_close` | The ticker's last raw close on or before the end date. |
-| `delisting_value` | `cash_rate + successor_shares_per_share × successor_close`; 0.0 for a worthless removal; null when a stock component cannot be priced. |
+| `delisting_value` | `cash_rate + successor_shares_per_share × successor_close`; 0.0 for a worthless removal; null when a stock component cannot be priced or `consideration_ambiguous`. |
 | `delisting_return` | `delisting_value / last_close − 1`; null without both values. |
 
 Limitations: the delisting value uses the acquirer's close, not the price on the payment
 date; it ignores time between the last trade and payment, appraisal rights, and contingent
 value rights. A security that leaves the exchange without an Alpaca action is only visible as
 `stopped_trading`.
+
+## Validation
+
+Checked on 2026-12-07 on the home-lab data (99 `alpaca_iex` tickers, 2020-07-27 to 2026-12-06):
+
+- **Rate semantics**, from raw records: ISRG's 2021 3-for-1 split is `old_rate 1 → new_rate 3`;
+  PXD → XOM is `1 → 2.3234`; ANSS → SNPS is `cash_rate 199.91` plus `1 → 0.3399`; DHR's VLTO
+  spin-off is `1 → 0.333333333`. These match the published deal terms.
+- **Total returns** against Alpaca's own `all`-adjusted IEX closes: 152,703 daily returns
+  compared, median absolute difference 0.001%. Dividend days differ by up to ~0.5% because the
+  adjusted series scales earlier prices instead of adding the cash.
+- **Source gaps:** Alpaca's adjusted prices include dividends its corporate-actions feed lacks,
+  e.g. GIC's December 2020 special dividend and an apparent SPOK distribution in November 2026
+  (the only two days that differ by more than 1%). Those total returns are understated.
+- Several cash dividends on one ex-date are summed. This is correct for base-plus-variable
+  distributions (CQP), but Alpaca also lists GIC's 2026-11-16 payment as $1.00 special,
+  $1.28 special and $0.28 regular, which looks like a total plus its parts. The data does not
+  say which; treat such days with care.
