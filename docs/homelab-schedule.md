@@ -27,7 +27,7 @@ writes multiple files is not an atomic transaction across those files.
 ### Top-level scheduler (`scripts/run_schedule.py`)
 
 ```bash
-# Daily (Tue–Sat ~07:00 EET): companyfacts.zip + fundamentals + watchlist + ownership + 8-K/NT events
+# Daily (Mon–Fri 07:00 EET in the home lab): companyfacts.zip + fundamentals + watchlist + ownership + 8-K/NT events
 .venv/bin/python scripts/run_schedule.py daily
 
 # Daily with incremental Alpaca SIP bars for all companies with fundamentals, then corporate
@@ -89,6 +89,12 @@ about 4 GiB of memory. Market models use this history only before a company's fi
 
 ## 3. Recommended Home-Lab Schedule
 
+The home lab runs `daily --alpaca` Mon–Fri and `weekly --alpaca` on Sunday, both at 07:00
+EET, as systemd timers on the Docker VM that start the job image (since 2026-12-07; units,
+runner script and image tag are in the home-lab repository's `stock-analysis.md`). US prices
+for a Friday arrive with the Sunday run; Monday's run adds SEC filings but no new trading day.
+The options below are for running from a checkout instead.
+
 ### Option A — systemd timers (recommended on Linux)
 
 Create `/etc/systemd/system/stock-analysis-daily.service`:
@@ -109,10 +115,10 @@ Create `/etc/systemd/system/stock-analysis-daily.timer`:
 
 ```ini
 [Unit]
-Description=Run Stock Analysis Daily Refresh (Tue-Sat after US close + SEC nightly bulk)
+Description=Run Stock Analysis Daily Refresh (weekdays, after the US close and SEC nightly bulk)
 
 [Timer]
-OnCalendar=Tue..Sat 07:00:00
+OnCalendar=Mon..Fri 07:00:00
 Persistent=true
 
 [Install]
@@ -133,8 +139,8 @@ journalctl -u stock-analysis-daily.service -n 50 --no-pager
 ### Option B — cron
 
 ```cron
-# Tue-Sat 07:00 local time: daily fundamentals + watchlist + ownership/events
-0 7 * * 2-6 cd /path/to/stock_analysis && .venv/bin/python scripts/run_schedule.py daily >> /tmp/stock_analysis_daily.log 2>&1
+# Mon-Fri 07:00 local time: daily fundamentals + watchlist + ownership/events
+0 7 * * 1-5 cd /path/to/stock_analysis && .venv/bin/python scripts/run_schedule.py daily >> /tmp/stock_analysis_daily.log 2>&1
 
 # Sun 07:00 local time: weekly company dimension + full refresh
 0 7 * * 0 cd /path/to/stock_analysis && .venv/bin/python scripts/run_schedule.py weekly >> /tmp/stock_analysis_weekly.log 2>&1
