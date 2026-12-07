@@ -52,14 +52,14 @@ One row per reporting person, via
 | `is_activist` | `True` for 13D (intent to influence), `False` for 13G (passive/large holder). |
 | `is_amendment` | `/A` amendment. |
 | `has_structured_data` | Whether the filing carried structured XML (drives numeric availability). |
-| `event_date`, `filing_date`, `accession_number`, `form` | Event and filing provenance. |
+| `event_date`, `filing_date`, `accession_number`, `form` | Event and filing provenance. `form` is `SCHEDULE 13D`/`SCHEDULE 13G` (and `/A`) since SEC's Dec 2024 modernization, `SC 13D`/`SC 13G` before; both are requested. |
 
 > **Numerics caveat.** Share/percent numbers exist only for **structured-XML** 13D/G filings —
 > SEC's modernization mandate took effect ~Dec 2024. Older filings parse to **identity-only**
 > rows: `holder_name` is captured (e.g. Berkshire, Vanguard, activists), but `percent_of_class`
-> and `shares` are `0`/`None` and `has_structured_data` is `False`. Numerics populate
-> automatically as newer filings enter the local index. Filter on `has_structured_data` when
-> you need reliable sizes.
+> and `shares` are `None` and `has_structured_data` is `False`. A structured filing that omits
+> a figure (e.g. some amendments) also gives `None`, not `0`; a reported `0` stays `0`. Filter
+> on `has_structured_data` when you need reliable sizes.
 
 ## `filing_events` (`NT 10-K/Q` and `8-K` items)
 

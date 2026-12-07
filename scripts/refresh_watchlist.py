@@ -51,7 +51,11 @@ from stock_analysis.watchlist.build_watchlist import build_watchlist
 logger = logging.getLogger(__name__)
 
 _INSIDER_FORMS = ["4"]
-_HOLDER_FORMS = ["SC 13D", "SC 13G", "SC 13D/A", "SC 13G/A"]
+# SEC renamed the forms with the structured-XML mandate (Dec 2024); keep both for older filings.
+_HOLDER_FORMS = [
+    "SCHEDULE 13D", "SCHEDULE 13D/A", "SCHEDULE 13G", "SCHEDULE 13G/A",
+    "SC 13D", "SC 13D/A", "SC 13G", "SC 13G/A",
+]
 
 
 def _refresh_market_outputs(

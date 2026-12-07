@@ -20,8 +20,9 @@ def extract_beneficial_owners(submission_or_filing: Any) -> list[dict[str, Any]]
     passive/large-holder report — captured in `is_activist` (True for 13D).
 
     Caveat: share/percent numerics are only populated for filings with structured XML data
-    (SEC's post-2024 13D/G modernization). Older filings parse to identity-only rows
-    (issuer + holder name, zero/None numerics); `has_structured_data` flags which is which.
+    (SEC's post-2024 13D/G modernization, filed as `SCHEDULE 13D`/`SCHEDULE 13G`). Older
+    `SC 13D`/`SC 13G` filings parse to identity-only rows (issuer + holder name, None
+    numerics); `has_structured_data` flags which is which.
 
     Returns `[]` for a filing with no reporting persons.
     """
@@ -39,7 +40,7 @@ def extract_beneficial_owners(submission_or_filing: Any) -> list[dict[str, Any]]
     issuer_cik = str(getattr(issuer, "cik", "") or "").zfill(10)
 
     form = getattr(filing, "form", "") or ""
-    is_activist = form.startswith("SC 13D")
+    is_activist = form.startswith(("SCHEDULE 13D", "SC 13D"))
     has_structured_data = bool(getattr(schedule, "has_structured_data", False))
     event_date = getattr(schedule, "event_date", None) or getattr(schedule, "date_of_event", None)
     filing_date = getattr(filing, "filing_date", None)

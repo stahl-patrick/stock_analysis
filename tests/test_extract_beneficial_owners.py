@@ -83,6 +83,18 @@ def test_passive_13g_sets_is_activist_false():
     assert rows[0]["is_amendment"] is True
 
 
+def test_activist_flag_uses_post_2024_form_names():
+    schedule = _Schedule(
+        _Issuer(cik="0000320193", name="APPLE INC", cusip="037833100"),
+        [_Person("ACTIVIST FUND LP", "0001111111", 6.5, 1000000, "PN")],
+        has_structured_data=True,
+        event_date="2025-02-10",
+        is_amendment=True,
+    )
+    assert extract_beneficial_owners(_Filing(schedule, "SCHEDULE 13D/A"))[0]["is_activist"] is True
+    assert extract_beneficial_owners(_Filing(schedule, "SCHEDULE 13G"))[0]["is_activist"] is False
+
+
 def test_identity_only_older_filing_degrades_gracefully():
     """An unstructured (pre-2025) filing yields identity rows with zero/None numerics."""
     schedule = _Schedule(
