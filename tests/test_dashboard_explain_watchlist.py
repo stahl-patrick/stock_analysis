@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+from datetime import date
 import math
 
 import polars as pl
 import pytest
 
-from stock_analysis.dashboard.explain_watchlist import explain_watchlist, feature_weights
+from stock_analysis.dashboard.explain_watchlist import (
+    add_valuation_context,
+    explain_watchlist,
+    feature_weights,
+)
 from stock_analysis.dashboard.format_values import format_value
 from stock_analysis.watchlist.score_watchlist_strategies import QUALITY_WEIGHTS, QVM_BLOCK_WEIGHTS
 
@@ -50,6 +55,39 @@ def test_missing_inputs_are_marked_and_old_watchlists_rejected() -> None:
 def test_format_value_keeps_missing_distinct_from_zero() -> None:
     assert format_value(None, "money") == "—"
     assert format_value(math.nan, "percent") == "—"
+    assert format_value(None, "multiple") == "—"
     assert format_value(0.0, "money") == "$0.00"
     assert format_value(-1_234_000_000, "money") == "-$1.23B"
     assert format_value(0.1234, "percent") == "12.3%"
+    assert format_value(24.56, "multiple") == "24.6×"
+
+
+def test_add_valuation_context_computes_pe_and_ps_for_matching_period() -> None:
+    explained = pl.DataFrame(
+        [
+            {"cik": "0000000001", "asof_period_end": date(2025, 12, 31), "market_cap": 1_000.0},
+            {"cik": "0000000002", "asof_period_end": date(2025, 12, 31), "market_cap": 500.0},
+            {"cik": "0000000003", "asof_period_end": date(2025, 12, 31), "market_cap": 500.0},
+        ]
+    )
+    quality = pl.DataFrame(
+        [
+            {"cik": "0000000001", "period_end": date(2025, 9, 30), "net_income_ttm": 10.0, "revenue_ttm": 100.0},
+            {"cik": "0000000001", "period_end": date(2025, 12, 31), "net_income_ttm": 50.0, "revenue_ttm": 250.0},
+            # Negative net income must yield null P/E, not a negative multiple; zero revenue yields null P/S.
+            {"cik": "0000000002", "period_end": date(2025, 12, 31), "net_income_ttm": -20.0, "revenue_ttm": 0.0},
+        ]
+    )
+
+    result = add_valuation_context(explained, quality).sort("cik")
+    assert result["pe_ttm"].to_list() == [pytest.approx(20.0), None, None]
+    assert result["ps_ttm"].to_list() == [pytest.approx(4.0), None, None]
+
+
+def test_add_valuation_context_handles_missing_quality_table() -> None:
+    explained = pl.DataFrame(
+        [{"cik": "0000000001", "asof_period_end": date(2025, 12, 31), "market_cap": 1_000.0}]
+    )
+    result = add_valuation_context(explained, None)
+    assert result["pe_ttm"].to_list() == [None]
+    assert result["ps_ttm"].to_list() == [None]

@@ -6,7 +6,8 @@ import math
 def format_value(value: float | int | None, kind: str = "number") -> str:
     """Format a metric for display; missing values (None/NaN) render as an em dash, never as 0.
 
-    kinds: "money" ($1.23B), "percent" (12.3%), "ratio" (1.23), "count" (7), "number" (1.23M).
+    kinds: "money" ($1.23B), "percent" (12.3%), "ratio" (1.23), "multiple" (12.3×),
+    "count" (7), "number" (1.23M).
     """
     if value is None or (isinstance(value, float) and not math.isfinite(value)):
         return "—"
@@ -14,6 +15,8 @@ def format_value(value: float | int | None, kind: str = "number") -> str:
         return f"{value:.1%}"
     if kind == "ratio":
         return f"{value:,.2f}"
+    if kind == "multiple":
+        return f"{value:,.1f}×"
     if kind == "count":
         return f"{int(value):,}"
     sign = "-" if value < 0 else ""

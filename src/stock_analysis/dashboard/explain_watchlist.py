@@ -101,3 +101,53 @@ def explain_watchlist(watchlist: pl.DataFrame, strategy: str) -> pl.DataFrame:
         ],
         *[pl.col(column).is_null().alias(f"{column}_is_missing") for column in weights],
     )
+
+
+def add_valuation_context(
+    explained: pl.DataFrame,
+    quality_features: pl.DataFrame | None,
+) -> pl.DataFrame:
+    """Attach TTM valuation multiples (`pe_ttm`, `ps_ttm`) matched to each pick's `asof_period_end`.
+
+    Uses `market_cap / net_income_ttm` and `market_cap / revenue_ttm`. Values are `null`
+    when inputs are missing, non-finite, or non-positive (negative earnings/sales never
+    produce a misleading negative multiple).
+    """
+    null_multiples = [
+        pl.lit(None, dtype=pl.Float64).alias("pe_ttm"),
+        pl.lit(None, dtype=pl.Float64).alias("ps_ttm"),
+    ]
+    required_explained = {"cik", "asof_period_end", "market_cap"}
+    required_quality = {"cik", "period_end", "net_income_ttm", "revenue_ttm"}
+    if (
+        quality_features is None
+        or not required_explained.issubset(explained.columns)
+        or not required_quality.issubset(quality_features.columns)
+    ):
+        return explained.with_columns(*null_multiples)
+
+    ttm_fundamentals = (
+        quality_features.select(
+            "cik",
+            pl.col("period_end").alias("asof_period_end"),
+            pl.col("net_income_ttm").cast(pl.Float64),
+            pl.col("revenue_ttm").cast(pl.Float64),
+        )
+        .unique(subset=["cik", "asof_period_end"], keep="last", maintain_order=True)
+    )
+    market_cap = pl.col("market_cap").cast(pl.Float64)
+    market_cap_ok = market_cap.is_not_null() & market_cap.is_finite() & (market_cap > 0)
+
+    def _multiple(denominator: str) -> pl.Expr:
+        denom = pl.col(denominator)
+        valid = market_cap_ok & denom.is_not_null() & denom.is_finite() & (denom > 0)
+        return pl.when(valid).then(market_cap / denom).otherwise(None)
+
+    return (
+        explained.join(ttm_fundamentals, on=["cik", "asof_period_end"], how="left")
+        .with_columns(
+            _multiple("net_income_ttm").alias("pe_ttm"),
+            _multiple("revenue_ttm").alias("ps_ttm"),
+        )
+        .drop("net_income_ttm", "revenue_ttm")
+    )

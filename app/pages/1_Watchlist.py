@@ -12,6 +12,7 @@ from stock_analysis.dashboard.explain_watchlist import (
     QUALITY_FEATURES,
     QVM_FEATURES,
     WatchlistFeature,
+    add_valuation_context,
     explain_watchlist,
     feature_weights,
 )
@@ -68,6 +69,16 @@ STYLE = """
   background: linear-gradient(to right, rgb(248,105,107), rgb(255,235,132), rgb(99,190,123)); }
 .wl-grey { display: inline-block; width: 0.9rem; height: 0.7rem; background: #e5e7eb; border-radius: 0.2rem;
   vertical-align: middle; }
+.wl-detail-table th { white-space: nowrap; max-width: none; }
+.wl-detail-table td.wl-feature-name { font-weight: 600; white-space: nowrap; }
+.wl-detail-table td.wl-desc { white-space: normal; line-height: 1.45; min-width: 18rem; }
+.wl-context-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 0.75rem 1.5rem; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.wl-context-group h4 { margin: 0 0 0.35rem; font-size: 0.76rem; text-transform: uppercase;
+  letter-spacing: 0.04em; opacity: 0.7; }
+.wl-kv { width: 100%; border-collapse: collapse; }
+.wl-kv td { padding: 0.3rem 0; border-bottom: 1px solid rgba(128,128,128,0.2); }
+.wl-kv td:last-child { text-align: right; font-weight: 600; white-space: nowrap; padding-left: 0.75rem; }
 </style>
 """
 
@@ -184,6 +195,77 @@ def _render_table(rows: list[dict[str, Any]], features: list[WatchlistFeature], 
     )
 
 
+def _render_market_context(row: dict[str, Any]) -> str:
+    groups = [
+        (
+            "Valuation & momentum",
+            [
+                ("P/E (TTM)", format_value(row.get("pe_ttm"), "multiple")),
+                ("P/S (TTM)", format_value(row.get("ps_ttm"), "multiple")),
+                ("FCF yield (TTM)", format_value(row.get("fcf_yield"), "percent")),
+                ("12-1 momentum", format_value(row.get("momentum_12_1_price_return"), "percent")),
+            ],
+        ),
+        (
+            "Price & liquidity",
+            [
+                ("Close", format_value(row.get("close"), "money")),
+                ("Market cap", format_value(row.get("market_cap"), "money")),
+                (
+                    "Above 200-day average",
+                    {True: "yes", False: "no"}.get(row.get("above_moving_average_200d"), "—"),
+                ),
+                ("Median daily $ volume (63d)", format_value(row.get("median_dollar_volume_63d"), "money")),
+            ],
+        ),
+    ]
+    blocks = []
+    for title, items in groups:
+        rows_html = "".join(
+            f"<tr><td>{html.escape(label)}</td><td>{html.escape(value)}</td></tr>"
+            for label, value in items
+        )
+        blocks.append(
+            f'<div class="wl-context-group"><h4>{html.escape(title)}</h4>'
+            f'<table class="wl-kv"><tbody>{rows_html}</tbody></table></div>'
+        )
+    return f'{STYLE}<div class="wl-context-grid">{"".join(blocks)}</div>'
+
+
+def _render_feature_detail(
+    row: dict[str, Any], features: list[WatchlistFeature], weights: dict[str, float]
+) -> str:
+    body_rows = []
+    for feature in features:
+        is_missing = row[f"{feature.column}_is_missing"]
+        if is_missing:
+            pct_cell = '<td class="wl-feature wl-missing">missing → 50%</td>'
+        else:
+            percentile = row[f"{feature.column}_percentile"]
+            pct_cell = (
+                f'<td class="wl-feature" style="background:{_percentile_rgb(percentile)}">'
+                f"{html.escape(format_value(percentile, 'percent'))}</td>"
+            )
+        body_rows.append(
+            "<tr>"
+            f'<td class="wl-feature-name">{html.escape(feature.label)}</td>'
+            f'<td class="wl-num">{html.escape(format_value(row[feature.column], feature.kind))}</td>'
+            f"{pct_cell}"
+            f'<td class="wl-num">{html.escape(format_value(weights[feature.column], "percent"))}</td>'
+            f'<td class="wl-num"><b>{html.escape(format_value(row[f"{feature.column}_contribution"], "percent"))}</b></td>'
+            f'<td class="wl-desc">{html.escape(feature.description)}</td>'
+            "</tr>"
+        )
+    return (
+        f'{STYLE}<div class="wl-wrap"><table class="wl-table wl-detail-table"><thead><tr>'
+        '<th>Feature</th><th class="wl-num">Value</th><th class="wl-num">Sector percentile</th>'
+        '<th class="wl-num">Weight</th><th class="wl-num">Contribution</th>'
+        "<th>What it measures</th></tr></thead><tbody>"
+        + "".join(body_rows)
+        + "</tbody></table></div>"
+    )
+
+
 watchlist = _data.require_table("watchlist")
 strategy = st.radio(
     "Strategy",
@@ -201,6 +283,7 @@ except ValueError as error:
 if explained.is_empty():
     st.info("No companies are currently selected by this strategy.")
     st.stop()
+explained = add_valuation_context(explained, _data.load_table("quality"))
 
 features = QUALITY_FEATURES + (QVM_FEATURES if strategy == "qvm" else [])
 weights = feature_weights(strategy)
@@ -296,8 +379,8 @@ labels = {
 cik = st.selectbox("Company", list(labels), format_func=labels.__getitem__)
 row = explained.filter(pl.col("cik") == cik).row(0, named=True)
 
-left, right = st.columns([3, 2])
-with left:
+summary_col, market_col = st.columns([5, 6], gap="large")
+with summary_col:
     st.markdown(f"**{row['company_name']}** ({row['company_ticker']}) · {row['sector']}")
     st.markdown(
         f"Score **{format_value(row['watchlist_score'], 'percent')}**, rank "
@@ -305,34 +388,6 @@ with left:
         f"**{row['sector_peer_count']}** {row['sector']} companies."
     )
     st.info(row["reason"])
-    detail = pl.DataFrame(
-        {
-            "Feature": [feature.label for feature in features],
-            "Value": [format_value(row[feature.column], feature.kind) for feature in features],
-            "Sector percentile": [
-                "missing → 50%" if row[f"{feature.column}_is_missing"]
-                else format_value(row[f"{feature.column}_percentile"], "percent")
-                for feature in features
-            ],
-            "Weight": [format_value(weights[feature.column], "percent") for feature in features],
-            "Contribution": [
-                format_value(row[f"{feature.column}_contribution"], "percent") for feature in features
-            ],
-            "What it measures": [feature.description for feature in features],
-        }
-    )
-    st.dataframe(detail, hide_index=True, width="stretch")
-with right:
-    st.markdown("**Market context**")
-    market = {
-        "Close": format_value(row.get("close"), "money"),
-        "Market cap": format_value(row.get("market_cap"), "money"),
-        "Above 200-day average": {True: "yes", False: "no"}.get(row.get("above_moving_average_200d"), "—"),
-        "Median daily $ volume (63d)": format_value(row.get("median_dollar_volume_63d"), "money"),
-        "Price date": str(row.get("trade_date") or "—"),
-        "Price source": f"{row.get('source') or '—'} ({row.get('adjustment') or '—'})",
-    }
-    st.table(pl.DataFrame({"": list(market), "Value": list(market.values())}))
     st.markdown(
         f"**Red flags:** none active at {row['asof_period_end']} — companies with an active "
         "red flag (accruals, Beneish, Altman, DSO, …) are excluded from both strategies."
@@ -340,6 +395,18 @@ with right:
     if st.button("Open company analysis", type="primary"):
         st.session_state["cik"] = cik
         st.switch_page("pages/3_Company_analysis.py")
+with market_col:
+    st.markdown("**Market & valuation context**")
+    st.html(_render_market_context(row))
+    st.caption(
+        f"Price date: {row.get('trade_date') or '—'} · "
+        f"Source: {row.get('source') or '—'} ({row.get('adjustment') or '—'}) · "
+        f"P/E and P/S use market cap ÷ TTM net income / revenue at {row['asof_period_end']} "
+        "(— when ≤ 0 or missing)."
+    )
+
+st.markdown("**Feature breakdown**")
+st.html(_render_feature_detail(row, features, weights))
 
 with st.expander("Data caveats"):
     st.markdown(
