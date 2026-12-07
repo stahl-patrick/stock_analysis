@@ -7,7 +7,7 @@ Requires ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY.
 
 Usage:
     .venv/bin/python scripts/refresh_corporate_actions.py
-    .venv/bin/python scripts/refresh_corporate_actions.py --source alpaca_iex --start 2020-01-01
+    .venv/bin/python scripts/refresh_corporate_actions.py --start 2016-01-01
 """
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ _MARKET_WIDE_ACTION_TYPES = [*TERMINAL_ACTION_TYPES, "name_change"]
 
 def refresh_corporate_actions(
     *,
-    source: str = "alpaca_iex",
+    source: str = "alpaca_sip",
     start_date: str | None = None,
     end_date: str | None = None,
     requests_per_minute: int = 180,
@@ -119,7 +119,7 @@ def refresh_corporate_actions(
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Refresh Alpaca corporate actions and total returns.")
-    parser.add_argument("--source", default="alpaca_iex", help="daily_prices source whose raw bars are used.")
+    parser.add_argument("--source", default="alpaca_sip", help="daily_prices source whose raw bars are used.")
     parser.add_argument("--start", dest="start_date", default=None, help="First process date (default: first price date).")
     parser.add_argument("--end", dest="end_date", default=None, help="Last completed process date (default: yesterday, New York).")
     parser.add_argument("--requests-per-minute", type=int, default=180, help="Proactive Alpaca request pacing.")

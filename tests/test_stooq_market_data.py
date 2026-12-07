@@ -21,7 +21,8 @@ from stock_analysis.market_data.build_company_daily_prices import filter_company
 from stock_analysis.market_data.build_daily_prices import build_daily_prices
 from stock_analysis.market_data.select_daily_price_series import select_daily_price_series
 from stock_analysis.market_data.select_preferred_market_prices import select_preferred_market_prices
-from stock_analysis.market_data.refresh_preferred_market_models import refresh_preferred_market_models
+from stock_analysis.market_data.build_alpaca_price_universe import build_alpaca_price_universe
+from stock_analysis.market_data.refresh_market_models import refresh_market_models
 from stock_analysis.market_data.extract_stooq_daily_prices import extract_stooq_daily_prices
 
 
@@ -288,7 +289,7 @@ def test_latest_snapshot_flags_prices_older_than_market_reference() -> None:
         build_latest_market_snapshot(fundamentals, market)
 
 
-def test_refresh_preferred_market_models_rebuilds_local_outputs(tmp_path: Path) -> None:
+def test_refresh_market_models_uses_sip_with_stooq_only_before_it(tmp_path: Path) -> None:
     modelled = tmp_path / "data/modelled"
     market_dir = modelled / "market_data"
     market_dir.mkdir(parents=True)
@@ -296,16 +297,26 @@ def test_refresh_preferred_market_models_rebuilds_local_outputs(tmp_path: Path) 
         "cik": ["0000000001", "0000000002"],
         "tickers": ["AAA", "BBB"], "exchanges": ["NYSE", "NYSE"],
     })
-    bars = pl.DataFrame([
+    stooq = add_daily_market_features(build_daily_prices(pl.DataFrame([
         {
-            "ticker": ticker, "trade_date": date(2024, 1, 1), "source": "stooq",
+            "ticker": ticker, "trade_date": date(2024, 1, day), "source": "stooq",
             "adjustment": "unknown", "instrument_type": "STOCK", "exchange": "NYSE",
             "open": 10.0, "high": 10.0, "low": 10.0, "close": 10.0, "volume": 100.0,
         }
-        for ticker in ("AAA", "BBB")
-    ])
-    canonical = add_daily_market_features(build_daily_prices(bars, companies))
-    canonical.write_parquet(market_dir / "daily_prices.parquet")
+        for ticker in ("AAA", "BBB") for day in (1, 2)
+    ]), companies))
+    universe = build_alpaca_price_universe(companies, benchmark_tickers=())
+    sip = add_daily_market_features(pl.DataFrame([
+        {
+            "ticker": "AAA", "trade_date": date(2024, 1, day), "source": "alpaca_sip",
+            "adjustment": basis, "is_adjusted": basis == "all",
+            "open": 20.0, "high": 20.0, "low": 20.0, "close": 20.0, "volume": 100.0,
+        }
+        for basis in ("raw", "all") for day in (2, 3, 4)
+    ]).join(universe.with_columns(
+        pl.lit(True).alias("is_primary_series"), pl.lit("matched_exact").alias("mapping_status")
+    ), on="ticker"))
+    pl.concat([stooq, sip], how="diagonal_relaxed").write_parquet(market_dir / "daily_prices.parquet")
     for folder in ("quality_features", "basics"):
         (modelled / folder).mkdir()
     quality = pl.DataFrame({
@@ -317,103 +328,28 @@ def test_refresh_preferred_market_models_rebuilds_local_outputs(tmp_path: Path) 
     quality.select("cik", "period_end").with_columns(
         pl.lit(100.0).alias("common_shares_outstanding")
     ).write_parquet(modelled / "basics/bulk_company_basics.parquet")
-    sip_dir = tmp_path / "data/raw/alpaca_sip/test"
-    sip_dir.mkdir(parents=True)
-    for basis in ("raw", "all"):
-        pl.DataFrame({
-            "ticker": ["AAA", "AAA", "ZZZ"], "trade_date": [date(2024, 1, 2), date(2024, 1, 3), date(2024, 1, 4)],
-            "source": ["alpaca_sip"] * 3, "adjustment": [basis] * 3,
-            "is_adjusted": [basis == "all"] * 3, "open": [20.0] * 3,
-            "high": [20.0] * 3, "low": [20.0] * 3, "close": [20.0] * 3,
-            "volume": [100.0] * 3,
-        }).write_parquet(sip_dir / f"00000_{basis}.parquet")
-    (sip_dir / "validation.json").write_text(json.dumps({
-        "end": "2024-01-03", "basis_summary_mismatch_count": 0,
-        "bases": {"raw": {"batch_files": 1}, "all": {"batch_files": 1}},
-    }))
-    summary = refresh_preferred_market_models(tmp_path)
+
+    summary = refresh_market_models(tmp_path)
+
     prices = pl.read_parquet(market_dir / "selected_company_prices.parquet")
     assert prices.filter(pl.col("cik") == "0000000001").sort("trade_date")["source"].to_list() == [
-        "stooq", "alpaca_sip", "alpaca_sip"
+        "stooq", "alpaca_sip", "alpaca_sip", "alpaca_sip"
     ]
+    # BBB has only Stooq history: kept for history, but never used as a current price.
+    assert prices.filter(pl.col("cik") == "0000000002")["source"].unique().to_list() == ["stooq"]
     latest = pl.read_parquet(modelled / "market_features/latest.parquet").sort("cik")
-    assert latest["market_cap"].to_list() == [2000.0, 1000.0]
-    assert latest["market_data_is_stale"].to_list() == [True, True]
+    assert latest["market_cap"].to_list() == [2000.0, None]
+    assert latest["source"].to_list() == ["alpaca_sip", None]
     assert summary["reference_date"] == "2024-01-04"
+
     original = (market_dir / "selected_company_prices.parquet").read_bytes()
-    raw_path = sip_dir / "00000_raw.parquet"
-    pl.read_parquet(raw_path).with_columns(pl.lit(-1.0).alias("close")).write_parquet(raw_path)
+    pl.read_parquet(market_dir / "daily_prices.parquet").with_columns(
+        pl.when((pl.col("source") == "alpaca_sip") & (pl.col("adjustment") == "raw"))
+        .then(-1.0).otherwise(pl.col("close")).alias("close")
+    ).write_parquet(market_dir / "daily_prices.parquet")
     with pytest.raises(ValueError, match="invalid raw closes"):
-        refresh_preferred_market_models(tmp_path)
+        refresh_market_models(tmp_path)
     assert (market_dir / "selected_company_prices.parquet").read_bytes() == original
-
-
-def test_refresh_notebook_publishes_only_canonical_daily_table(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import stock_analysis.market_data.alpaca_daily_bars as alpaca
-
-    notebook_path = Path(__file__).resolve().parents[1] / "notebooks" / "refresh_stooq_market_data.ipynb"
-    notebook = json.loads(notebook_path.read_text())
-    namespace = {}
-    monkeypatch.chdir(tmp_path)
-    exec("".join(notebook["cells"][1]["source"]), namespace)
-    assert namespace["run_alpaca_acquisition"] is False
-
-    def forbidden_fetch(*args: object, **kwargs: object) -> pl.DataFrame:
-        raise AssertionError("network acquisition must remain disabled")
-
-    monkeypatch.setattr(alpaca, "fetch_alpaca_daily_bars", forbidden_fetch)
-    archive_path = namespace["raw_archive_path"]
-    archive_path.parent.mkdir(parents=True)
-    _write_stooq_zip(archive_path, {
-        "data/daily/us/nyse stocks/1/aaa.us.txt": HEADER + "AAA.US,D,20240102,000000,10,12,9,11,100,0\n",
-        "data/daily/us/nyse etfs/1/ivv.us.txt": HEADER + "IVV.US,D,20240102,000000,20,22,19,21,100,0\n",
-    })
-    companies = pl.DataFrame({"cik": ["0000000001"], "tickers": ['["AAA"]'], "exchanges": ['["NYSE"]']})
-    basics = pl.DataFrame({"cik": ["0000000001"], "period_end": [date(2023, 12, 31)], "common_shares_outstanding": [100.0]})
-    quality = basics.select("cik", "period_end").with_columns(
-        pl.lit(date(2024, 1, 3)).alias("filing_date"), pl.lit(50.0).alias("fcf_ttm")
-    )
-    for name, frame in [("companies_path", companies), ("basics_path", basics), ("quality_features_path", quality)]:
-        namespace[name].parent.mkdir(parents=True, exist_ok=True)
-        frame.write_parquet(namespace[name])
-    for cell in notebook["cells"][2:]:
-        exec("".join(cell["source"]), namespace)
-    first = pl.read_parquet(namespace["daily_prices_path"])
-    assert first.height == 2
-    assert first["instrument_type"].to_list() == ["STOCK", "ETF"]
-    assert set(first.columns) >= {"dollar_volume", "moving_average_200d", "adjustment", "is_primary_series"}
-    assert {path.name for path in namespace["daily_prices_path"].parent.iterdir()} == {
-        "daily_prices.parquet", "selected_company_prices.parquet"
-    }
-    assert pl.read_parquet(namespace["latest_market_path"])["market_cap"].to_list() == [1100.0]
-    assert pl.read_parquet(namespace["market_features_path"])["adjustment"].to_list() == ["unknown"]
-    alternative = first.with_columns(pl.lit("alpaca_iex").alias("source"), pl.lit("raw").alias("adjustment"), pl.lit(False).alias("is_adjusted"))
-    pl.concat([first, alternative]).write_parquet(namespace["daily_prices_path"])
-    for cell in notebook["cells"][2:]:
-        exec("".join(cell["source"]), namespace)
-    second = pl.read_parquet(namespace["daily_prices_path"])
-    assert second.height == 4
-    assert_frame_equal(select_daily_price_series(second, "stooq", "unknown"), first, check_column_order=False)
-    assert select_daily_price_series(second, "alpaca_iex", "raw").height == 2
-
-    requests = []
-
-    def fake_fetch(ticker: str, start_date: str, end_date: str, **kwargs: object) -> pl.DataFrame:
-        requests.append((ticker, start_date, end_date, kwargs["adjusted"], kwargs["feed"]))
-        return alpaca.normalize_alpaca_daily_bars(
-            {"symbol": ticker, "bars": [{"t": "2024-01-02T00:00:00Z", "o": 20.0, "h": 22.0, "l": 19.0, "c": 21.0, "v": 100.0}]},
-            source=str(kwargs["source"]), is_adjusted=bool(kwargs["adjusted"]),
-        )
-
-    namespace["run_alpaca_acquisition"] = True
-    monkeypatch.setattr(alpaca, "fetch_alpaca_daily_bars", fake_fetch)
-    for cell in notebook["cells"][2:]:
-        exec("".join(cell["source"]), namespace)
-    optional = pl.read_parquet(namespace["daily_prices_path"])
-    assert {request[3] for request in requests} == {False, True}
-    assert {request[4] for request in requests} == {"iex"}
-    assert select_daily_price_series(optional, "alpaca_iex", "all")["ticker"].to_list() == ["IVV", "MSFT"]
-    assert select_daily_price_series(optional, "stooq", "unknown").height == 2
 
 
 def test_build_company_daily_prices_prefers_primary_ticker_then_liquidity() -> None:

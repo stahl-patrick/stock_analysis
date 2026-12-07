@@ -220,7 +220,7 @@ def test_fetch_alpaca_daily_bars_normalizes_api_response(monkeypatch) -> None:
     result = fetch_alpaca_daily_bars(["AAPL"], "2024-01-01", "2024-01-03", adjusted=True)
 
     assert result["ticker"].to_list() == ["AAPL"]
-    assert result["source"].to_list() == ["alpaca"]
+    assert result["source"].to_list() == ["alpaca_sip"]
     assert result["is_adjusted"].to_list() == [True]
     assert result["close"].to_list() == [1.5]
 
@@ -361,19 +361,19 @@ def test_backfill_watermarks_are_independent_by_ticker_provider_and_adjustment(
     ])
     calls: list[tuple[str, str, str, dict[str, Any]]] = []
 
-    def fetch(tickers: str, start_date: str, end_date: str, **kwargs: Any) -> pl.DataFrame:
+    def fetch(tickers: list[str], start_date: str, end_date: str, **kwargs: Any) -> pl.DataFrame:
         calls.append((tickers, start_date, end_date, kwargs))
-        return _bars(tickers, start_date)
+        return pl.concat([_bars(ticker, start_date) for ticker in tickers])
 
     monkeypatch.setattr(alpaca, "fetch_alpaca_daily_bars", fetch)
     result = backfill_alpaca_daily_bars(
-        existing, tickers=[" aapl ", "msft", "AAPL"], end_date="2024-01-12",
+        existing, tickers=[" aapl ", "msft", "AAPL"], end_date="2024-01-12", source="alpaca",
         feed="sip", timeout=7, max_retries=1, min_request_interval=0.25,
     )
     assert [(ticker, start, end) for ticker, start, end, _ in calls] == [
-        ("AAPL", "2024-01-05", "2024-01-12"), ("MSFT", "2024-01-02", "2024-01-12"),
+        (["MSFT"], "2024-01-02", "2024-01-12"), (["AAPL"], "2024-01-05", "2024-01-12"),
     ]
-    assert all(options == {"adjusted": True, "source": "alpaca", "feed": "sip", "timeout": 7, "max_retries": 1, "min_request_interval": 0.25} for *_, options in calls)
+    assert all(options == {"adjusted": True, "source": "alpaca", "feed": "sip", "timeout": 7, "max_retries": 1, "min_request_interval": 0.25, "symbols_per_request": 100} for *_, options in calls)
     assert_frame_equal(result, existing.sort(["ticker", "trade_date", "source", "adjustment"]))
 
 
@@ -392,15 +392,15 @@ def test_missing_matching_history_requires_explicit_start_before_any_request(his
 def test_empty_history_uses_explicit_start(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[str, str, str]] = []
 
-    def fetch(tickers: str, start_date: str, end_date: str, **kwargs: Any) -> pl.DataFrame:
+    def fetch(tickers: list[str], start_date: str, end_date: str, **kwargs: Any) -> pl.DataFrame:
         calls.append((tickers, start_date, end_date))
-        return _bars(tickers, start_date)
+        return pl.concat([_bars(ticker, start_date) for ticker in tickers])
 
     monkeypatch.setattr(alpaca, "fetch_alpaca_daily_bars", fetch)
     result = backfill_alpaca_daily_bars(
         pl.DataFrame(), tickers="AAPL", start_date="2024-01-02", end_date="2024-01-12",
     )
-    assert calls == [("AAPL", "2024-01-02", "2024-01-12")]
+    assert calls == [(["AAPL"], "2024-01-02", "2024-01-12")]
     assert result["trade_date"].item() == date(2024, 1, 2)
 
 
@@ -422,11 +422,12 @@ def test_fetch_paginates_encodes_parameters_and_passes_timeout(monkeypatch: pyte
         requests.append(request)
         assert timeout == 7
         query = parse_qs(urlsplit(request.full_url).query)
-        assert query["feed"] == ["iex"]
+        assert query["feed"] == ["sip"]
         assert query["adjustment"] == ["all"]
         assert query["start"] == ["2024-01-02T00:00:00-05:00"]
         assert query["end"] == ["2024-01-03T23:59:59.999999-05:00"]
-        assert urlsplit(request.full_url).path.endswith("/BRK%2FB/bars")
+        assert urlsplit(request.full_url).path == "/v2/stocks/bars"
+        assert query["symbols"] == ["BRK/B"]
         if len(requests) == 1:
             assert "page_token" not in query
             return _Response({"bars": [_payload("BRK/B")], "next_page_token": token})
@@ -520,3 +521,111 @@ def test_empty_inputs_and_empty_pages_keep_typed_schema(monkeypatch: pytest.Monk
     monkeypatch.setattr(alpaca, "urlopen", lambda *args, **kwargs: _Response({"bars": None}))
     assert_frame_equal(fetch_alpaca_daily_bars("AAPL", "2024-01-02", "2024-01-03"), expected)
     assert_frame_equal(backfill_alpaca_daily_bars(pl.DataFrame(), new_rows=pl.DataFrame()), expected)
+
+
+def test_fetch_batches_symbols_and_isolates_a_rejected_symbol(monkeypatch: pytest.MonkeyPatch) -> None:
+    requested: list[list[str]] = []
+
+    def fake_urlopen(request: Any, **kwargs: Any) -> _Response:
+        symbols = parse_qs(urlsplit(request.full_url).query)["symbols"][0].split(",")
+        requested.append(symbols)
+        if "BAD" in symbols:
+            raise HTTPError(request.full_url, 400, "invalid symbol", Message(), None)
+        return _Response({"bars": {symbol: [_payload(symbol)] for symbol in symbols if symbol != "OTC"}})
+
+    monkeypatch.setattr(alpaca, "urlopen", fake_urlopen)
+    result = fetch_alpaca_daily_bars(
+        ["AAA", "BAD", "OTC", "DDD", "EEE"], "2024-01-02", "2024-01-03", symbols_per_request=4,
+    )
+    assert requested == [["AAA", "BAD", "OTC", "DDD"], ["AAA", "BAD"], ["AAA"], ["BAD"], ["OTC", "DDD"], ["EEE"]]
+    assert result["ticker"].to_list() == ["AAA", "DDD", "EEE"]
+
+
+def test_backfill_refetches_adjusted_history_when_the_provider_rebased_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    existing = pl.concat([
+        _bars("AAPL", "2024-01-02", source="alpaca_sip"), _bars("AAPL", "2024-01-03", source="alpaca_sip"),
+        _bars("MSFT", "2024-01-03", source="alpaca_sip"),
+    ])
+    calls: list[tuple[list[str], str]] = []
+
+    def fetch(tickers: list[str], start_date: str, end_date: str, **kwargs: Any) -> pl.DataFrame:
+        calls.append((tickers, start_date))
+        days = ["2024-01-02", "2024-01-03", "2024-01-04"] if start_date == "2024-01-02" else ["2024-01-03", "2024-01-04"]
+        # AAPL split: its adjusted overlap close changes from 11 to 5.5; MSFT is unchanged.
+        return pl.concat([
+            _bars(ticker, day, source="alpaca_sip").with_columns(
+                pl.lit(5.5 if ticker == "AAPL" else 11.0).alias("close")
+            )
+            for ticker in tickers for day in days
+        ])
+
+    monkeypatch.setattr(alpaca, "fetch_alpaca_daily_bars", fetch)
+    result = backfill_alpaca_daily_bars(existing, tickers=["AAPL", "MSFT"], end_date="2024-01-04")
+
+    assert calls == [(["AAPL", "MSFT"], "2024-01-03"), (["AAPL"], "2024-01-02")]
+    aapl = result.filter(pl.col("ticker") == "AAPL")
+    assert aapl["close"].to_list() == [5.5, 5.5, 5.5]
+    assert result.filter(pl.col("ticker") == "MSFT")["close"].to_list() == [11.0, 11.0]
+
+
+def test_price_universe_maps_primary_sec_tickers_to_alpaca_symbols() -> None:
+    from stock_analysis.market_data.build_alpaca_price_universe import build_alpaca_price_universe
+
+    companies = pl.DataFrame({
+        "cik": ["1", "2", "3", "4", "5"],
+        "tickers": ["BRK-B|BRK-A", "OTCX", None, "DUP", "DUP"],
+        "exchanges": ["NYSE|NYSE", "OTC", None, "NYSE", "NASDAQ"],
+    })
+    universe = build_alpaca_price_universe(companies, ciks=["0000000001", "0000000002", "0000000004", "0000000005"])
+    assert universe.rows() == [
+        ("BRK.B", "0000000001", "BRK-B", "STOCK"),
+        ("IVV", None, None, "ETF"),
+    ]
+
+
+def test_refresh_alpaca_daily_prices_groups_tickers_keeps_other_sources_and_drops_iex(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import stock_analysis.market_data.refresh_alpaca_daily_prices as refresh
+
+    path = tmp_path / "daily_prices.parquet"
+    pl.concat([
+        _bars("AAA", "2024-01-02", source="alpaca_sip"),
+        _bars("GONE", "2024-01-02", source="alpaca_sip"),
+        _bars("AAA", "2024-01-02", source="alpaca_iex"),
+        _bars("AAA", "2015-01-02", source="stooq").with_columns(pl.lit("unknown").alias("adjustment")),
+    ], how="diagonal_relaxed").write_parquet(path)
+    groups: list[tuple[list[str], str, int]] = []
+
+    def backfill(history: pl.DataFrame, *, tickers: list[str], adjusted: bool, **kwargs: Any) -> pl.DataFrame:
+        groups.append((tickers, "all" if adjusted else "raw", history.height))
+        return pl.concat(
+            [history, *[_bars(ticker, "2024-01-03", adjusted=adjusted, source="alpaca_sip") for ticker in tickers]],
+            how="diagonal_relaxed",
+        )
+
+    monkeypatch.setattr(refresh, "backfill_alpaca_daily_bars", backfill)
+    universe = pl.DataFrame({
+        "ticker": ["AAA", "BBB", "IVV"], "cik": ["0000000001", "0000000002", None],
+        "company_ticker": ["AAA", "BBB", None], "instrument_type": ["STOCK", "STOCK", "ETF"],
+    })
+    summary = refresh.refresh_alpaca_daily_prices(
+        path, universe, start_date="2016-01-01", end_date="2024-01-03", chunk_size=2,
+    )
+
+    assert groups == [
+        (["AAA", "BBB"], "raw", 0), (["AAA", "BBB"], "all", 1), (["IVV"], "raw", 0), (["IVV"], "all", 0),
+    ]
+    prices = pl.read_parquet(path)
+    assert sorted(prices["source"].unique()) == ["alpaca_sip", "stooq"]
+    sip = prices.filter(pl.col("source") == "alpaca_sip")
+    assert sorted(sip["ticker"].unique()) == ["AAA", "BBB", "GONE", "IVV"]
+    assert sip.filter(pl.col("ticker") == "AAA").height == 3
+    ivv = sip.filter(pl.col("ticker") == "IVV")
+    assert ivv["is_primary_series"].unique().to_list() == [False]
+    assert ivv["cik"].null_count() == ivv.height
+    assert sip.filter(pl.col("ticker") == "BBB")["primary_selection_reason"].unique().to_list() == ["company_primary_ticker"]
+    assert "moving_average_200d" in prices.columns
+    assert summary["tickers_without_bars"] == []

@@ -606,16 +606,15 @@ st.subheader("Market")
 prices = _adjusted_prices(cik, _data_version("daily_prices"))
 if prices.is_empty():
     st.info(
-        "No daily prices are available for this company. Prices currently cover only a subset "
-        "of companies (mainly the watchlist)."
+        "No daily prices are available for this company. Prices cover the primary ticker of "
+        "each company with fundamentals on US exchanges; OTC-only listings have none."
     )
 else:
     price_view = prices.filter(pl.col("trade_date") >= start)
     st.caption(
         f"{prices['ticker'][0]} split/dividend-adjusted daily close with its 200-day moving "
-        f"average, source `{prices['source'][0]}` from {prices['trade_date'].min()}. Alpaca IEX "
-        "is a single-exchange feed: prices are representative but volume understates "
-        "consolidated volume, and history begins in mid-2020."
+        f"average, source `{prices['source'][0]}` from {prices['trade_date'].min()} "
+        "(Alpaca SIP, all US exchanges; history begins in 2016)."
     )
     _show(
         _value_chart(

@@ -157,8 +157,8 @@ def validate_backtest_inputs(
     paths: dict[str, Path],
     as_of_date: date,
     benchmark_ticker: str = "IVV",
-    selected_source: str = "stooq",
-    selected_adjustment: str = "unknown",
+    selected_source: str = "alpaca_sip",
+    selected_adjustment: str = "all",
     requested_start: date | None = None,
     requested_end: date | None = None,
 ) -> dict[str, Any]:
@@ -708,8 +708,8 @@ def _main() -> int:
     parser.add_argument("--as-of-date", type=date.fromisoformat, required=True)
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--benchmark-ticker", default="IVV")
-    parser.add_argument("--selected-source", default="stooq")
-    parser.add_argument("--selected-adjustment", default="unknown", choices=_ADJUSTMENTS)
+    parser.add_argument("--selected-source", default="alpaca_sip")
+    parser.add_argument("--selected-adjustment", default="all", choices=_ADJUSTMENTS)
     parser.add_argument("--requested-start", type=date.fromisoformat)
     parser.add_argument("--requested-end", type=date.fromisoformat)
     args = parser.parse_args()

@@ -110,8 +110,7 @@ def run_schedule(
                         if refresh_market is not None
                         else (
                             use_alpaca
-                            or (project_root / "data" / "raw" / "stooq" / "d_us_txt.zip").exists()
-                            or (project_root / "data" / "raw" / "alpaca_sip").exists()
+                            or (project_root / "data" / "modelled" / "market_data" / "daily_prices.parquet").exists()
                         )
                     )
                     result = refresh_watchlist(
@@ -155,7 +154,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--workers", type=int, default=4, help="Parallel bulk extraction workers.")
     parser.add_argument("--refresh-market", dest="refresh_market", action="store_true", default=None, help="Force market data rebuild.")
     parser.add_argument("--skip-market", dest="refresh_market", action="store_false", help="Skip market data rebuild.")
-    parser.add_argument("--alpaca", action="store_true", help="Fetch incremental daily bars and corporate actions from Alpaca.")
+    parser.add_argument("--alpaca", action="store_true", help="Fetch Alpaca SIP daily bars for all companies and corporate actions.")
     parser.add_argument("--skip-ownership", action="store_true", help="Skip Form 4 and 13D/13G extraction.")
     parser.add_argument("--skip-events", action="store_true", help="Skip 8-K and NT 10-K/Q event extraction.")
     parser.add_argument("--top-n", type=int, default=100, help="Top N companies per strategy.")

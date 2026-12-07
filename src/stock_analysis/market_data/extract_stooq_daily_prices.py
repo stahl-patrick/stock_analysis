@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import re
 import zipfile
+from datetime import date
 from pathlib import Path
 
 import polars as pl
@@ -63,8 +64,23 @@ def normalize_stooq_daily_bars(
     )
 
 
-def extract_stooq_daily_prices(archive_path: Path, output_path: Path) -> Path:
-    """Read the US daily price files out of the Stooq bulk ZIP into one Parquet file."""
+def extract_stooq_daily_prices(
+    archive_path: Path,
+    output_path: Path,
+    *,
+    start_date: date | None = None,
+    end_date: date | None = None,
+) -> Path:
+    """Read the US daily price files out of the Stooq bulk ZIP into one Parquet file.
+
+    `start_date`/`end_date` (inclusive) drop rows outside a window while reading, which
+    keeps memory proportional to the window rather than the whole archive.
+    """
+    in_window = pl.lit(True)
+    if start_date is not None:
+        in_window &= pl.col("trade_date") >= start_date
+    if end_date is not None:
+        in_window &= pl.col("trade_date") <= end_date
     frames: list[pl.DataFrame] = []
     with zipfile.ZipFile(archive_path) as archive:
         for member in sorted(archive.namelist()):
@@ -74,31 +90,29 @@ def extract_stooq_daily_prices(archive_path: Path, output_path: Path) -> Path:
             payload = archive.read(member)
             if not payload.strip():
                 continue
+            # Convert each member to compact typed columns at once; holding the raw CSV
+            # text of the whole archive needs several times more memory.
             frames.append(
-                pl.read_csv(io.BytesIO(payload), schema_overrides=_COLUMN_TYPES).with_columns(
-                    exchange=pl.lit(_EXCHANGES[match.group("exchange").lower()]),
-                    instrument_type=pl.lit(match.group("instrument_type")[:-1].upper()),
+                pl.read_csv(io.BytesIO(payload), schema_overrides=_COLUMN_TYPES)
+                .filter(pl.col("<PER>") == "D")
+                .select(
+                    pl.col("<TICKER>").str.to_uppercase().alias("stooq_symbol"),
+                    pl.col("<TICKER>").str.to_uppercase().str.strip_suffix(".US").alias("ticker"),
+                    pl.col("<DATE>").str.strptime(pl.Date, "%Y%m%d").alias("trade_date"),
+                    pl.lit(_EXCHANGES[match.group("exchange").lower()]).alias("exchange"),
+                    pl.lit(match.group("instrument_type")[:-1].upper()).alias("instrument_type"),
+                    pl.col("<OPEN>").alias("open"),
+                    pl.col("<HIGH>").alias("high"),
+                    pl.col("<LOW>").alias("low"),
+                    pl.col("<CLOSE>").alias("close"),
+                    pl.col("<VOL>").alias("volume"),
                 )
+                .filter(in_window)
             )
 
     if not frames:
         raise ValueError("Stooq archive contains no supported daily members")
-    prices = (
-        pl.concat(frames)
-        .filter(pl.col("<PER>") == "D")
-        .select(
-            pl.col("<TICKER>").str.to_uppercase().alias("stooq_symbol"),
-            pl.col("<TICKER>").str.to_uppercase().str.strip_suffix(".US").alias("ticker"),
-            pl.col("<DATE>").str.strptime(pl.Date, "%Y%m%d").alias("trade_date"),
-            "exchange",
-            "instrument_type",
-            pl.col("<OPEN>").alias("open"),
-            pl.col("<HIGH>").alias("high"),
-            pl.col("<LOW>").alias("low"),
-            pl.col("<CLOSE>").alias("close"),
-            pl.col("<VOL>").alias("volume"),
-        )
-    )
+    prices = pl.concat(frames)
 
     prices = normalize_stooq_daily_bars(prices)
     if prices.select(pl.struct("ticker", "trade_date", "source", "adjustment").is_duplicated().any()).item():

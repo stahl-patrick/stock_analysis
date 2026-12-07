@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from datetime import date, datetime, time, timedelta, timezone
 from time import monotonic, sleep
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
@@ -26,6 +27,16 @@ _BAR_SCHEMA = {
     "is_adjusted": pl.Boolean,
 }
 _BAR_KEYS = ["ticker", "trade_date", "source", "adjustment"]
+_BARS_URL = "https://data.alpaca.markets/v2/stocks/bars"
+# A rejected symbol (HTTP 400/422) fails its whole batch; the batch is then split to isolate it.
+_INVALID_REQUEST_STATUSES = {400, 422}
+logger = logging.getLogger(__name__)
+
+
+class AlpacaRequestError(RuntimeError):
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 _MARKET_TIMEZONE = ZoneInfo("America/New_York")
 # Shared across calls: callers fetch one ticker per call, so per-call pacing would not
 # limit the overall request rate.
@@ -78,21 +89,28 @@ def _request_json(
             retry_after = error.headers.get("Retry-After") if error.headers else None
             error.close()
             if status != 429 or attempt == max_retries:
-                raise RuntimeError(f"Alpaca request failed (HTTP {status})") from None
+                raise AlpacaRequestError(f"Alpaca request failed (HTTP {status})", status) from None
             try:
                 delay = float(retry_after) if retry_after else float(2 ** attempt)
             except ValueError:
                 delay = float(2 ** attempt)
             sleep(min(30.0, max(0.0, delay)))
         except (URLError, TimeoutError):
-            raise RuntimeError("Alpaca request failed or timed out") from None
-    raise RuntimeError("Alpaca request failed")
+            raise AlpacaRequestError("Alpaca request failed or timed out") from None
+    raise AlpacaRequestError("Alpaca request failed")
 
 
 def _coerce_bar_rows(payload: Any) -> list[dict[str, Any]]:
     if isinstance(payload, list):
         bars = payload
         fallback_symbol: str | None = None
+    elif isinstance(payload, dict) and isinstance(payload.get("bars"), dict):
+        # Multi-symbol responses key bar lists by symbol.
+        return [
+            row
+            for symbol, symbol_bars in payload["bars"].items()
+            for row in _coerce_bar_rows({"bars": symbol_bars or [], "symbol": symbol})
+        ]
     elif isinstance(payload, dict):
         bars = payload.get("bars") or []
         fallback_symbol = payload.get("symbol")
@@ -260,21 +278,24 @@ def fetch_alpaca_daily_bars(
     end_date: str,
     *,
     adjusted: bool = False,
-    source: str = "alpaca",
-    feed: str = "iex",
+    source: str = "alpaca_sip",
+    feed: str = "sip",
     timeout: float = 30.0,
     max_retries: int = 3,
     min_request_interval: float = 0.0,
+    symbols_per_request: int = 100,
 ) -> pl.DataFrame:
     """Fetch all pages between inclusive ISO dates, through a completed NY day.
 
-    IEX is the default single-exchange feed, not consolidated market volume. Select
-    feed='sip' explicitly with appropriate Alpaca entitlements; feeds are never
-    silently substituted. Keep a persisted series on the same feed (or use distinct
-    source labels). HTTP 429 retries are bounded to max_retries (0..5), with each
-    delay capped at 30 seconds. timeout is per request. Credentials are never logged.
-    min_request_interval (seconds) proactively spaces requests, including across
-    calls in this process; 0 disables pacing.
+    Uses the multi-symbol bars endpoint in batches of `symbols_per_request`. SIP is the
+    consolidated feed (Alpaca's free plan serves it for data older than 15 minutes); IEX
+    is a single exchange. Feeds are never silently substituted; keep a persisted series
+    on one feed under its own source label. A symbol Alpaca rejects (HTTP 400/422) is
+    isolated by splitting its batch and skipped with a warning; a symbol without bars
+    (e.g. OTC) simply returns none. HTTP 429 retries are bounded to max_retries (0..5),
+    each delay capped at 30 seconds. timeout is per request. Credentials are never
+    logged. min_request_interval (seconds) spaces requests, including across calls in
+    this process; 0 disables pacing.
     """
     start = date.fromisoformat(start_date)
     end = _completed_end(end_date)
@@ -286,45 +307,60 @@ def fetch_alpaca_daily_bars(
         raise ValueError("timeout must be finite and positive; max_retries must be 0..5")
     if not 0 <= min_request_interval <= 60:
         raise ValueError("min_request_interval must be between 0 and 60 seconds")
+    if symbols_per_request < 1:
+        raise ValueError("symbols_per_request must be positive")
     empty = normalize_alpaca_daily_bars([], source=source, is_adjusted=adjusted)
     ticker_list = _ticker_list(tickers)
     if not ticker_list:
         return empty
 
-    api_key, api_secret = _get_alpaca_credentials()
-    frames: list[pl.DataFrame] = []
-    for ticker in ticker_list:
-        parameters = {
-            "timeframe": "1D",
-            "start": datetime.combine(start, time.min, _MARKET_TIMEZONE).isoformat(),
-            "end": datetime.combine(end, time.max, _MARKET_TIMEZONE).isoformat(),
-            "adjustment": "all" if adjusted else "raw",
-            "limit": "10000",
-            "sort": "asc",
-            "feed": feed,
-        }
+    credentials = _get_alpaca_credentials()
+    parameters = {
+        "timeframe": "1D",
+        "start": datetime.combine(start, time.min, _MARKET_TIMEZONE).isoformat(),
+        "end": datetime.combine(end, time.max, _MARKET_TIMEZONE).isoformat(),
+        "adjustment": "all" if adjusted else "raw",
+        "limit": "10000",
+        "sort": "asc",
+        "feed": feed,
+    }
+
+    def fetch_batch(batch: list[str]) -> list[pl.DataFrame]:
+        query = {**parameters, "symbols": ",".join(batch)}
+        pages: list[pl.DataFrame] = []
         seen_tokens: set[str] = set()
         while True:
-            parsed = _request_json(
-                f"https://data.alpaca.markets/v2/stocks/{quote(ticker, safe='')}/bars?"
-                + urlencode(parameters),
-                (api_key, api_secret),
-                timeout=timeout,
-                max_retries=max_retries,
-                min_request_interval=min_request_interval,
-            )
+            try:
+                parsed = _request_json(
+                    f"{_BARS_URL}?{urlencode(query)}",
+                    credentials,
+                    timeout=timeout,
+                    max_retries=max_retries,
+                    min_request_interval=min_request_interval,
+                )
+            except AlpacaRequestError as error:
+                if error.status not in _INVALID_REQUEST_STATUSES or "page_token" in query:
+                    raise
+                if len(batch) == 1:
+                    logger.warning("Alpaca rejected symbol %s (HTTP %s); skipped", batch[0], error.status)
+                    return []
+                middle = len(batch) // 2
+                return fetch_batch(batch[:middle]) + fetch_batch(batch[middle:])
             if not isinstance(parsed, dict) or "bars" not in parsed:
                 raise ValueError("Alpaca response must contain bars")
-            frames.append(normalize_alpaca_daily_bars(
-                {**parsed, "symbol": ticker}, source=source, is_adjusted=adjusted,
-            ))
+            payload = parsed if len(batch) > 1 else {**parsed, "symbol": batch[0]}
+            pages.append(normalize_alpaca_daily_bars(payload, source=source, is_adjusted=adjusted))
             token = parsed.get("next_page_token")
             if not token:
-                break
+                return pages
             if not isinstance(token, str) or token in seen_tokens:
                 raise ValueError("Alpaca returned an invalid or repeated page token")
             seen_tokens.add(token)
-            parameters["page_token"] = token
+            query["page_token"] = token
+
+    frames = [empty]
+    for index in range(0, len(ticker_list), symbols_per_request):
+        frames.extend(fetch_batch(ticker_list[index:index + symbols_per_request]))
 
     return (
         pl.concat(frames, how="vertical")
@@ -342,19 +378,25 @@ def backfill_alpaca_daily_bars(
     end_date: str | None = None,
     new_rows: pl.DataFrame | None = None,
     adjusted: bool = True,
-    source: str = "alpaca",
-    feed: str = "iex",
+    source: str = "alpaca_sip",
+    feed: str = "sip",
     timeout: float = 30.0,
     max_retries: int = 3,
     min_request_interval: float = 0.0,
+    symbols_per_request: int = 100,
 ) -> pl.DataFrame:
     """Upsert on ticker/date/source/adjustment, retaining all extra columns.
 
     Fetch each ticker from its own matching series' latest date (one-day overlap),
-    bounded below by start_date when supplied. Missing series require start_date;
-    fetching always requires an explicit completed end_date. All boundaries are
-    validated before any requests. This does not fill internal gaps or revise all
-    historical corporate-action adjustments; use fetch plus new_rows for that.
+    bounded below by start_date when supplied; tickers sharing a start date are fetched
+    together in batches. Missing series require start_date; fetching always requires an
+    explicit completed end_date. All boundaries are validated before any requests.
+    This does not fill internal gaps.
+
+    Adjusted ("all") prices are rewritten by the provider after each split or dividend.
+    When an adjusted series' overlap-day close differs from the stored one, that
+    ticker's adjusted history is refetched in full from its first stored date (or
+    start_date, if earlier) so it stays on one adjustment basis.
 
     Incoming bars win overlaps; extra columns retain their last non-null value on
     that exact identity. New identities are not enriched from other observations.
@@ -370,26 +412,63 @@ def backfill_alpaca_daily_bars(
         initial_start = date.fromisoformat(start_date) if start_date is not None else None
         if initial_start is not None and initial_start > end:
             raise ValueError("start_date must not be after end_date")
-        boundaries: list[tuple[str, date]] = []
+        basis = "all" if adjusted else "raw"
+        series = existing_cast.filter((pl.col("source") == source) & (pl.col("adjustment") == basis))
+        stored = {
+            row["ticker"]: (row["first"], row["last"])
+            for row in series.group_by("ticker").agg(
+                pl.col("trade_date").min().alias("first"), pl.col("trade_date").max().alias("last")
+            ).to_dicts()
+        }
+        starts: dict[date, list[str]] = {}
         for ticker in _ticker_list(tickers):
-            latest = get_latest_trade_date(
-                existing_cast, tickers=ticker, source=source,
-                adjustment="all" if adjusted else "raw",
-            )
+            latest = stored.get(ticker, (None, None))[1]
             if latest is None and initial_start is None:
                 raise ValueError(f"start_date is required for missing history: {ticker}/{source}")
-            start = date.fromisoformat(latest) if latest is not None else initial_start
+            start = latest if latest is not None else initial_start
             assert start is not None
             if initial_start is not None:
                 start = max(start, initial_start)
             if start <= end:
-                boundaries.append((ticker, start))
-        frames = [fetch_alpaca_daily_bars(
-            ticker, start.isoformat(), end.isoformat(), adjusted=adjusted,
-            source=source, feed=feed, timeout=timeout, max_retries=max_retries,
-            min_request_interval=min_request_interval,
-        ) for ticker, start in boundaries]
+                starts.setdefault(start, []).append(ticker)
+        options = {
+            "adjusted": adjusted, "source": source, "feed": feed, "timeout": timeout,
+            "max_retries": max_retries, "min_request_interval": min_request_interval,
+            "symbols_per_request": symbols_per_request,
+        }
+        frames = [
+            fetch_alpaca_daily_bars(group, start.isoformat(), end.isoformat(), **options)
+            for start, group in sorted(starts.items())
+        ]
         new_rows = pl.concat(frames, how="diagonal_relaxed") if frames else pl.DataFrame(schema=_BAR_SCHEMA)
+        if adjusted and stored and not new_rows.is_empty():
+            overlap = new_rows.join(
+                series.select("ticker", "trade_date", pl.col("close").alias("_stored_close")),
+                on=["ticker", "trade_date"],
+                how="inner",
+            )
+            rebased = overlap.filter(
+                (pl.col("close") - pl.col("_stored_close")).abs()
+                > 1e-6 * pl.max_horizontal(pl.col("close").abs(), pl.col("_stored_close").abs(), pl.lit(1.0))
+            )["ticker"].unique().sort().to_list()
+            refetch: dict[date, list[str]] = {}
+            for ticker in rebased:
+                first = stored[ticker][0]
+                refetch_start = min(first, initial_start) if initial_start is not None else first
+                refetch.setdefault(refetch_start, []).append(ticker)
+            if rebased:
+                logger.info("Adjusted history changed for %d tickers; refetching it", len(rebased))
+                full = [
+                    fetch_alpaca_daily_bars(group, start.isoformat(), end.isoformat(), **options)
+                    for start, group in sorted(refetch.items())
+                ]
+                existing_cast = existing_cast.filter(
+                    ~((pl.col("source") == source) & (pl.col("adjustment") == basis)
+                      & pl.col("ticker").is_in(rebased))
+                )
+                new_rows = pl.concat(
+                    [new_rows.filter(~pl.col("ticker").is_in(rebased)), *full], how="diagonal_relaxed"
+                )
 
     combined = pl.concat([existing_cast, _prepare_history(new_rows)], how="diagonal_relaxed")
     return (

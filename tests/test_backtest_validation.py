@@ -50,8 +50,8 @@ def paths(tmp_path: Path) -> dict[str, Path]:
     prices = pl.DataFrame({
         "ticker": ["AAA"] * 5 + ["IVV"] * 5,
         "trade_date": [date(2024, 9, day) for day in range(9, 14)] * 2,
-        "source": ["stooq"] * 10, "adjustment": ["unknown"] * 10,
-        "is_adjusted": pl.Series([None] * 10, dtype=pl.Boolean),
+        "source": ["alpaca_sip"] * 10, "adjustment": ["all"] * 10,
+        "is_adjusted": [True] * 10,
         "instrument_type": ["STOCK"] * 5 + ["ETF"] * 5,
         "cik": [_CIK] * 5 + [None] * 5,
         "company_ticker": ["AAA"] * 5 + [None] * 5,
@@ -288,9 +288,12 @@ def test_market_coverage_reuse_respects_requested_window(paths: dict[str, Path])
 def test_raw_adjusted_and_provider_observations_can_coexist(paths: dict[str, Path]) -> None:
     original = pl.read_parquet(paths["prices"])
     raw = original.with_columns(pl.lit("raw").alias("adjustment"), pl.lit(False).alias("is_adjusted"))
-    adjusted = original.with_columns(pl.lit("all").alias("adjustment"), pl.lit(True).alias("is_adjusted"))
     other = raw.with_columns(pl.lit("alpaca_iex").alias("source"))
-    pl.concat([original, raw, adjusted, other]).write_parquet(paths["prices"])
+    legacy = original.with_columns(
+        pl.lit("stooq").alias("source"), pl.lit("unknown").alias("adjustment"),
+        pl.lit(None, dtype=pl.Boolean).alias("is_adjusted"),
+    )
+    pl.concat([original, raw, other, legacy]).write_parquet(paths["prices"])
     report = validate_backtest_inputs(paths, _AS_OF)
     assert report["core_blocked"] is False
     assert report["inventory"]["prices"]["profile"]["rows"] == 40
@@ -346,7 +349,7 @@ def test_missing_all_quality_inputs_blocks_quality_research(paths: dict[str, Pat
 
 
 @pytest.mark.parametrize("expression,check_id", [
-    (pl.lit(True).alias("is_adjusted"), "adjustment_metadata"),
+    (pl.lit(False).alias("is_adjusted"), "adjustment_metadata"),
     (pl.lit("ambiguous").alias("mapping_status"), "mapping_consistency"),
     (pl.lit(True).alias("is_primary_series"), "primary_consistency"),
     (pl.lit("UNKNOWN").alias("instrument_type"), "mapping_consistency"),

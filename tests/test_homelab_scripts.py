@@ -13,6 +13,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import backfill_stooq_history  # noqa: E402
 import refresh_companies  # noqa: E402
 import refresh_corporate_actions  # noqa: E402
 import refresh_fundamentals  # noqa: E402
@@ -30,27 +31,74 @@ def test_cli_parsers_accept_standard_flags() -> None:
     assert w_args.refresh_market is True
     assert w_args.alpaca is True
     assert w_args.skip_ownership is True
-    assert w_args.source == "preferred"
+    assert w_args.price_start_date == "2016-01-01"
     s_args = run_schedule._parse_args(["daily", "--no-download", "--from", "watchlist"])
     assert s_args.mode == "daily"
     assert s_args.no_download is True
     assert s_args.start_from == "watchlist"
 
 
-def test_market_refresh_uses_preferred_models(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_market_refresh_fetches_sip_for_companies_with_fundamentals(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     modelled = tmp_path / "data/modelled"
-    (modelled / "market_data").mkdir(parents=True)
-    (modelled / "companies").mkdir()
-    pl.DataFrame({"adjustment": ["unknown"]}).write_parquet(modelled / "market_data/daily_prices.parquet")
-    pl.DataFrame({"cik": ["1"]}).write_parquet(modelled / "companies/companies.parquet")
-    monkeypatch.setattr(
-        refresh_watchlist, "refresh_preferred_market_models", lambda root: {"root": str(root)}
+    for folder in ("companies", "basics"):
+        (modelled / folder).mkdir(parents=True)
+    pl.DataFrame({
+        "cik": ["0000000001", "0000000002"], "tickers": ["BRK-B", "NOFUND"], "exchanges": ["NYSE", "NYSE"],
+    }).write_parquet(modelled / "companies/companies.parquet")
+    pl.DataFrame({"cik": ["0000000001"]}).write_parquet(modelled / "basics/bulk_company_basics.parquet")
+    calls: dict[str, Any] = {}
+
+    def fake_prices(path: Path, universe: pl.DataFrame, **kwargs: Any) -> dict[str, Any]:
+        calls["tickers"] = universe["ticker"].to_list()
+        calls["start_date"] = kwargs["start_date"]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        pl.DataFrame({"ticker": ["BRK.B"]}).write_parquet(path)
+        return {"universe_tickers": universe.height}
+
+    monkeypatch.setattr(refresh_watchlist, "refresh_alpaca_daily_prices", fake_prices)
+    monkeypatch.setattr(refresh_watchlist, "refresh_market_models", lambda root: {"root": str(root)})
+    with pytest.raises(FileNotFoundError, match="run with --alpaca"):
+        refresh_watchlist._refresh_market_outputs(project_root=tmp_path, use_alpaca=False)
+    result = refresh_watchlist._refresh_market_outputs(project_root=tmp_path, use_alpaca=True)
+    assert calls == {"tickers": ["BRK.B", "IVV"], "start_date": "2016-01-01"}
+    assert result == {"prices": {"universe_tickers": 2}, "models": {"root": str(tmp_path)}}
+
+
+def test_stooq_backfill_replaces_stooq_rows_within_its_window(tmp_path: Path) -> None:
+    import zipfile
+
+    modelled = tmp_path / "data/modelled"
+    for folder in ("companies", "basics", "market_data"):
+        (modelled / folder).mkdir(parents=True)
+    pl.DataFrame({"cik": ["0000000001"], "tickers": ["AAA"], "exchanges": ["NYSE"]}).write_parquet(
+        modelled / "companies/companies.parquet"
     )
-    result = refresh_watchlist._refresh_market_outputs(
-        project_root=tmp_path, refresh_stooq=False, use_alpaca=False, alpaca_tickers=None,
-        source="preferred", adjustment="unknown", alpaca_source="alpaca_iex", alpaca_feed="iex",
-    )
-    assert result == {"root": str(tmp_path)}
+    pl.DataFrame({"cik": ["0000000001"]}).write_parquet(modelled / "basics/bulk_company_basics.parquet")
+    pl.DataFrame({
+        "ticker": ["AAA", "OLD"], "trade_date": [date(2016, 1, 4), date(2010, 1, 4)],
+        "source": ["alpaca_sip", "stooq"], "adjustment": ["raw", "unknown"], "close": [20.0, 1.0],
+    }).write_parquet(modelled / "market_data/daily_prices.parquet")
+    header = "<TICKER>,<PER>,<DATE>,<TIME>,<OPEN>,<HIGH>,<LOW>,<CLOSE>,<VOL>,<OPENINT>\n"
+    archive = tmp_path / "d_us_txt.zip"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr("data/daily/us/nyse stocks/1/aaa.us.txt", header + "".join(
+            f"AAA.US,D,{day},000000,10,10,10,10,100,0\n" for day in ("20061229", "20100104", "20160104")
+        ))
+        zipped.writestr("data/daily/us/nyse stocks/1/zzz.us.txt", header + "ZZZ.US,D,20100104,000000,5,5,5,5,100,0\n")
+        zipped.writestr("data/daily/us/nyse etfs/1/ivv.us.txt", header + "IVV.US,D,20100104,000000,9,9,9,9,100,0\n")
+
+    summary = backfill_stooq_history.backfill_stooq_history(archive, project_root=tmp_path)
+
+    prices = pl.read_parquet(modelled / "market_data/daily_prices.parquet").sort("source", "ticker", "trade_date")
+    assert prices.select("ticker", "trade_date", "source").rows() == [
+        ("AAA", date(2016, 1, 4), "alpaca_sip"),
+        ("AAA", date(2010, 1, 4), "stooq"),
+        ("IVV", date(2010, 1, 4), "stooq"),
+    ]
+    assert prices.filter(pl.col("ticker") == "AAA", pl.col("source") == "stooq")["cik"].item() == "0000000001"
+    assert summary["companies"] == 1
 
 
 def test_run_schedule_executes_ordered_steps_and_writes_status(
@@ -132,7 +180,7 @@ def test_refresh_corporate_actions_writes_actions_returns_and_listings_offline(
         "ticker": ["AAA", "AAA", "AAA"],
         "trade_date": [date(2024, 1, 2), date(2024, 1, 3), date(2024, 1, 3)],
         "close": [10.0, 10.0, 99.0],
-        "source": ["alpaca_iex", "alpaca_iex", "alpaca_iex"],
+        "source": ["alpaca_sip", "alpaca_sip", "alpaca_sip"],
         "adjustment": ["raw", "raw", "all"],
     }).write_parquet(market_data / "daily_prices.parquet")
     requests: list[dict[str, Any]] = []

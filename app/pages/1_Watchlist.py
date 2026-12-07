@@ -346,8 +346,8 @@ with st.expander("Data caveats"):
         "- Percentiles compare companies **within the same sector** among those that passed the "
         "market filters (close ≥ $5, market cap ≥ $300M, 63-day median dollar volume ≥ $1M). "
         "Companies without market prices are not ranked.\n"
-        "- Current prices come from Alpaca's **IEX** feed — a single exchange. Its volume is far "
-        "below total market volume, so the liquidity filter wrongly excludes some companies.\n"
+        "- Prices are Alpaca **SIP** daily bars (all US exchanges) for the primary ticker of every "
+        "company with fundamentals; OTC-only companies have no prices.\n"
         "- Fundamentals are the standardized SEC Company Facts subset; values can differ from "
         "the as-filed statements. Scores rank companies; they are not validated predictions."
     )
