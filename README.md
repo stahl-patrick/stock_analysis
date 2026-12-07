@@ -16,8 +16,10 @@ python3 -m venv .venv
 On Windows, use `.venv\Scripts\python` in place of `.venv/bin/python`. Select the
 `.venv` Python interpreter as the notebook kernel in VS Code. The `dev` extra includes
 pytest and ipykernel; runtime and development dependencies are declared in
-[pyproject.toml](pyproject.toml). EdgarTools is pinned to 5.45.1, the version referenced
-by the existing cache-behavior notes. Other dependencies are not locked, so installations
+[pyproject.toml](pyproject.toml). EdgarTools is pinned to 6.5.0; the cache-behavior notes
+in [.github/copilot-instructions.md](.github/copilot-instructions.md) were rechecked for it.
+Upgrades can change extracted values (synonym groups, quarterization), so compare `basics`
+before and after bumping the pin. Other dependencies are not locked, so installations
 at different times may resolve different versions. The sibling EdgarTools source checkout
 is a reference, not the package installed by the command above.
 

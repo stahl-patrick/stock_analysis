@@ -87,17 +87,22 @@ GLOSSARY: dict[str, GlossaryEntry] = {
         "The starting point for almost every analysis: growth in revenue shows whether demand for "
         "the business is expanding, and margins are measured as a share of revenue.",
         (
+            "Revenues",
+            "RegulatedAndUnregulatedOperatingRevenue",
             "RevenueFromContractWithCustomerExcludingAssessedTax",
             "RevenueFromContractWithCustomerIncludingAssessedTax",
-            "Revenues",
             "Revenue",
             "SalesRevenueNet",
             "SalesRevenueGoodsNet",
             "TotalRevenues",
             "NetSales",
             "OperatingRevenue",
+            "RevenuesNetOfInterestExpense",
+            "RevenueFromContractsWithCustomers",
         ),
-        FLOW_NOTE + " For banks and insurers 'revenue' tagging varies widely, so compare with care.",
+        FLOW_NOTE + " The total (Revenues) is preferred over contract revenue, which can exclude "
+        "lease, interest or other revenue, or be gross of rebates (e.g. Mastercard). For banks and "
+        "insurers 'revenue' tagging varies widely, so compare with care.",
     ),
     "cost_of_revenue": _reported(
         "Cost of revenue",
@@ -147,8 +152,6 @@ GLOSSARY: dict[str, GlossaryEntry] = {
         (
             "SellingGeneralAndAdministrativeExpense",
             "GeneralAndAdministrativeExpense",
-            "SellingAndMarketingExpense",
-            "SellingExpense",
             "AdministrativeExpense",
         ),
         FLOW_NOTE + " " + _OPTIONAL + " If the company has no combined SG&A tag, a narrower "
@@ -201,12 +204,12 @@ GLOSSARY: dict[str, GlossaryEntry] = {
         "cash flow: profits that never turn into cash deserve scrutiny.",
         (
             "NetIncomeLoss",
+            "ProfitLossAttributableToOwnersOfParent",
             "ProfitLoss",
             "NetIncome",
             "NetEarnings",
             "NetIncomeLossAttributableToParent",
             "IncomeLossFromContinuingOperations",
-            "ProfitLossAttributableToOwnersOfParent",
         ),
         FLOW_NOTE + " ProfitLoss includes the share of noncontrolling interests, and "
         "IncomeLossFromContinuingOperations excludes discontinued operations, so the meaning can "
@@ -263,9 +266,9 @@ GLOSSARY: dict[str, GlossaryEntry] = {
         "Physical assets used to run the business, such as buildings, machines, data centers and "
         "stores, usually after subtracting accumulated depreciation (net).",
         "Large and growing PP&E means the business needs heavy ongoing investment (capex) to grow.",
-        ("PropertyPlantAndEquipmentNet", "PropertyPlantAndEquipmentGross", "FixedAssets"),
-        INSTANT_NOTE + " " + _OPTIONAL + " If only the gross concept is tagged, the value is "
-        "before depreciation and overstates the net amount.",
+        ("PropertyPlantAndEquipmentNet", "FixedAssets"),
+        INSTANT_NOTE + " " + _OPTIONAL + " Gross PP&E (before depreciation) is not used, so the "
+        "value is missing when the company tags only the gross amount.",
     ),
     "goodwill": _reported(
         "Goodwill",
@@ -352,14 +355,15 @@ GLOSSARY: dict[str, GlossaryEntry] = {
         "The book value of the company; the denominator for return on equity and price-to-book.",
         (
             "StockholdersEquity",
-            "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
             "StockholdersEquityAttributableToParent",
             "EquityAttributableToParent",
             "ShareholdersEquity",
             "TotalEquity",
             "PartnersCapital",
             "MembersEquity",
+            "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
             "EquityAttributableToOwnersOfParent",
+            "Equity",
         ),
         INSTANT_NOTE + " StockholdersEquity usually excludes noncontrolling (minority) interests, "
         "which then appear as a gap in the balance-sheet check. Equity can be negative after "
@@ -380,10 +384,8 @@ GLOSSARY: dict[str, GlossaryEntry] = {
         "The number of the company's common shares held by investors at the period end (a count, not dollars).",
         "Dividing profits or book value by shares gives per-share figures; a rising count means "
         "dilution, a falling count means buybacks.",
-        ("CommonStockSharesOutstanding", "WeightedAverageNumberOfSharesOutstandingBasic", "NumberOfSharesOutstanding"),
-        INSTANT_NOTE + " " + _OPTIONAL + " Only point-in-time (instant) facts are used, so the "
-        "weighted-average concept, a period figure, is effectively skipped. Not adjusted for "
-        "stock splits.",
+        ("CommonStockSharesOutstanding", "NumberOfSharesOutstanding"),
+        INSTANT_NOTE + " " + _OPTIONAL + " Not adjusted for stock splits.",
     ),
     # Cash-flow statement
     "depreciation_and_amortization": _reported(

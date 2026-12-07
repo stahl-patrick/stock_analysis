@@ -153,7 +153,8 @@ With local storage enabled, EdgarTools handles normal local reuse for calls such
 - Submission metadata identifies filings; filing documents and XBRL data are separate resources fetched on demand and reused locally.
 - SEC submissions are append-oriented. Amendments are new submissions with new accession numbers; existing submission identities should not be rewritten by project logic.
 
-EdgarTools cache behavior verified against `edgartools==5.45.1`:
+EdgarTools cache behavior verified against `edgartools==5.45.1` and rechecked in the
+`edgartools==6.5.0` source (unchanged apart from `httpx2` error types):
 
 - `Company.get_filings()` reads a valid local CIK JSON without refreshing it for age or newer filings.
 - `trigger_full_load=True` loads older pagination pages; it does not refresh the recent CIK JSON.
