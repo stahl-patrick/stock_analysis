@@ -157,6 +157,12 @@ one price history per company:
   whole history if it has no SIP bars. Missing dates after SIP begins are not filled from
   Stooq.
 
+To bound memory, selection runs in groups of 500 companies, the filing-date alignment streams
+only prices within 10 days before a filing (a semi-join on company and calendar date), and
+the latest snapshot takes each company's last SIP row with a streamed aggregation. On the full
+SIP history this build peaks at ~1.3 GiB (selecting all companies at once needed ~3.8 GiB);
+the output is identical.
+
 The source and adjustment remain visible on every row; `technical_adjustment` records the
 basis of the moving average and momentum (`all` for SIP, `unknown` for Stooq). If any
 adjusted close in a ticker's SIP history is null, non-finite, or non-positive, its SIP

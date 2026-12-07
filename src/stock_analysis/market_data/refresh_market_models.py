@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 # Calendar days between a filing date and the price used to value it.
 MAXIMUM_PRICE_AGE_DAYS = 10
+COMPANIES_PER_GROUP = 500
 
 
 def refresh_market_models(project_root: Path) -> dict[str, Any]:
@@ -77,13 +78,31 @@ def refresh_market_models(project_root: Path) -> dict[str, Any]:
                 "Adjusted SIP prices are invalid for %d tickers; their technical indicators "
                 "will be null: %s", len(invalid_adjusted_tickers), ", ".join(invalid_adjusted_tickers)
             )
-        preferred = select_preferred_market_prices(prices, sip, primary)
         sip_latest = sip.filter(pl.col("adjustment") == "raw").select(
             pl.col("trade_date").max()
         ).collect(engine="streaming").item()
 
+        # Selection joins each company's raw and adjusted series; doing it for all companies
+        # at once needed ~3.8 GiB, so companies are processed in groups (results identical).
+        ciks = primary["cik"].sort().to_list()
+        parts: list[Path] = []
+        for index in range(0, len(ciks), COMPANIES_PER_GROUP):
+            group = ciks[index:index + COMPANIES_PER_GROUP]
+            part = stage / f"selected_{index:06d}.parquet"
+            select_preferred_market_prices(
+                prices.filter(pl.col("cik").is_in(group)),
+                sip.filter(pl.col("cik").is_in(group)),
+                primary.filter(pl.col("cik").is_in(group)),
+            ).sink_parquet(part, engine="streaming")
+            parts.append(part)
+        # Companies with only ad-hoc Stooq history keep it as history.
+        stooq_only = select_preferred_market_prices(
+            prices.filter(~pl.col("cik").is_in(ciks)), sip.filter(pl.lit(False)), primary.clear()
+        )
+        stooq_part = stage / "selected_stooq_only.parquet"
+        stooq_only.sink_parquet(stooq_part, engine="streaming")
         staged_prices = stage / "selected_company_prices.parquet"
-        preferred.sink_parquet(staged_prices, engine="streaming")
+        pl.scan_parquet([*parts, stooq_part]).sink_parquet(staged_prices, engine="streaming")
         selected = pl.scan_parquet(staged_prices)
         by_company = selected.group_by("cik").agg(
             pl.len().alias("rows"),
@@ -104,19 +123,35 @@ def refresh_market_models(project_root: Path) -> dict[str, Any]:
         if max_date is None:
             raise ValueError("No selected market prices are available")
         reference_date = max(max_date, sip_latest)
-        market = (
-            selected.filter(pl.col("cik").is_in(fundamentals["cik"].unique().to_list()))
-            .select(
-                "cik", "ticker", "trade_date", "close", "source", "adjustment",
-                "technical_adjustment", "median_dollar_volume_63d", "moving_average_200d",
-                "above_moving_average_200d", "momentum_12_1_price_return",
+        market_columns = [
+            "cik", "ticker", "trade_date", "close", "source", "adjustment",
+            "technical_adjustment", "median_dollar_volume_63d", "moving_average_200d",
+            "above_moving_average_200d", "momentum_12_1_price_return",
+        ]
+        # Only prices within MAXIMUM_PRICE_AGE_DAYS before a filing can value it, so stream
+        # just those rows (a semi-join on company and calendar date) instead of collecting
+        # the whole table. Stooq history ends in 2015; the age limit also keeps later
+        # filings of a company without SIP prices from using its last Stooq close.
+        filing_windows = (
+            fundamentals.select("cik", "filing_date")
+            .unique()
+            .with_columns(
+                pl.date_ranges(
+                    pl.col("filing_date") - pl.duration(days=MAXIMUM_PRICE_AGE_DAYS),
+                    pl.col("filing_date"),
+                ).alias("trade_date")
             )
+            .explode("trade_date")
+            .select("cik", "trade_date")
+            .unique()
+        )
+        market_near_filings = (
+            selected.join(filing_windows.lazy(), on=["cik", "trade_date"], how="semi")
+            .select(market_columns)
             .collect(engine="streaming")
         )
-        # Stooq history ends in 2015; without a limit, later filings of a company without
-        # SIP prices would be valued at its last Stooq close.
         quarterly = align_market_features_to_fundamentals(
-            fundamentals, market, allow_mixed_series=True,
+            fundamentals, market_near_filings, allow_mixed_series=True,
             maximum_price_age_days=MAXIMUM_PRICE_AGE_DAYS,
         ).select(
             "cik", "period_end", "ticker", "source", "adjustment", "technical_adjustment",
@@ -125,9 +160,19 @@ def refresh_market_models(project_root: Path) -> dict[str, Any]:
             "momentum_12_1_price_return", "market_data_point_in_time_safe",
         )
         # Current screening uses Alpaca only: ad-hoc Stooq history ends at its archive date.
+        # The last SIP row per company is computed by a streamed aggregation.
+        latest_prices = (
+            selected.filter(
+                (pl.col("source") == "alpaca_sip")
+                & pl.col("cik").is_in(fundamentals["cik"].unique().to_list())
+            )
+            .select(market_columns)
+            .group_by("cik")
+            .agg(pl.all().sort_by("trade_date").last())
+            .collect(engine="streaming")
+        )
         latest = build_latest_market_snapshot(
-            fundamentals, market.filter(pl.col("source") == "alpaca_sip"),
-            allow_mixed_series=True, reference_date=reference_date,
+            fundamentals, latest_prices, allow_mixed_series=True, reference_date=reference_date,
         )
         staged_quarterly = stage / "bulk_features.parquet"
         staged_latest = stage / "latest.parquet"

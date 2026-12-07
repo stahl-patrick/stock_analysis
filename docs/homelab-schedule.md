@@ -66,7 +66,10 @@ Alpaca has rebased is refetched in full. Tickers without stored history start on
 2016-01-01, where Alpaca's SIP history begins, or at `--price-start`; on an empty data root
 the first run fetches the whole history. Requests are paced to
 `--alpaca-requests-per-minute` (default 180) in addition to bounded HTTP 429 retries.
-Tickers are processed in groups of 300; a measured full-history run peaked at 1.9 GiB.
+Tickers are processed in groups of 300 and companies in groups of 500 for the model build.
+On the full 2016–2026 history (2,950 tickers, 13.1 million bars) the model build peaked at
+about 1.3 GiB and the total-return build at about 2.2 GiB; the first fill took 27 minutes.
+Run jobs with a 4 GiB memory limit (see the home-lab deployment record).
 OTC-only companies have no prices. The latest reference date and per-company
 relative-staleness flag do not establish that the whole price table is current.
 
