@@ -16,6 +16,8 @@ for raw facts, and to the [companies dimension](companies.md) on `cik` for names
 [add_all_features(basics)](../../src/stock_analysis/features/__init__.py) is the single
 compute entry point both `feature_modelling.ipynb` and `refresh_bulk_company_facts.ipynb`
 call: `basics` in, TTM/trend/rule_of_40 + every Track A/B feature below out, in one call.
+It also adds the Lynch category columns, which `lynch_category_table()` persists as a
+third, separate table (see [lynch-categories.md](lynch-categories.md)).
 
 **Design rules:**
 
@@ -28,7 +30,8 @@ call: `basics` in, TTM/trend/rule_of_40 + every Track A/B feature below out, in 
   month history). A company missing e.g. `sga_expense` simply has a `null` `beneish_m_score`,
   not a dropped row.
 - Each feature file is named `quality_<name>.py` (Track A) or `red_flag_<name>.py` (Track B),
-  one function per file.
+  one function per file. Research segments that are neither use `category_<name>.py`
+  (currently only the Lynch categories).
 - Altman Z, Sloan accruals, CFO/NI divergence, DSO trend, and Beneish return null
   metrics and flags for financial companies. Inventory divergence is limited to
   physical-goods companies. These features require the `is_financial` or `is_physical_goods` columns from

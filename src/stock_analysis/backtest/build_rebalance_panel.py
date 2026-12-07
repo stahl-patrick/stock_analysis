@@ -4,6 +4,10 @@ from datetime import date, timedelta
 
 import polars as pl
 
+from stock_analysis.features.category_lynch import (
+    STALWART_MINIMUM_MARKET_CAP,
+    add_rebalance_lynch_category,
+)
 from stock_analysis.watchlist.score_watchlist_strategies import QUALITY_WEIGHTS
 
 
@@ -29,8 +33,13 @@ def build_rebalance_panel(
     minimum_price: float = 5.0,
     minimum_market_cap: float = 300_000_000.0,
     minimum_median_dollar_volume: float = 1_000_000.0,
+    stalwart_minimum_market_cap: float = STALWART_MINIMUM_MARKET_CAP,
 ) -> pl.DataFrame:
-    """Align filing/price dates for retrospective research on a selected company series."""
+    """Align filing/price dates for retrospective research on a selected company series.
+
+    When `features` carries `lynch_fundamental_category`, adds `lynch_category` and
+    `lynch_reason` using the rebalance-date market cap for the stalwart size rule.
+    """
     required_features = {
         "cik",
         "sector",
@@ -132,5 +141,9 @@ def build_rebalance_panel(
                 )
             )
         )
+        if "lynch_fundamental_category" in panel.columns:
+            panel = add_rebalance_lynch_category(
+                panel, stalwart_minimum_market_cap=stalwart_minimum_market_cap
+            )
         panels.append(panel)
     return pl.concat(panels, how="diagonal_relaxed") if panels else pl.DataFrame()

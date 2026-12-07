@@ -27,6 +27,10 @@ remaining missing inputs. QVM additionally requires FCF yield and momentum.
   research.
 - Benchmarks: equal-weight eligible universe and ticker `IVV` price return on the same selected
   source/basis. Other providers, secondary stocks, and adjusted/raw variants cannot fill gaps.
+- Each panel row carries `lynch_category` / `lynch_reason` (fast grower, stalwart or
+  unclassified; see [lynch-categories.md](../data-models/lynch-categories.md)), classified
+  from the same bulk basics with the stalwart `$10B` size rule at the rebalance market cap.
+  It is a reporting segment only; per-category evaluation is not built yet.
 - Primary variant applies the Track B forensic veto; an unvetoed variant is diagnostic. A
   QVM-plus-MA200 diagnostic is reported separately. MA200 is not part of either score.
 - Fixed subperiods: 2010-2014, 2015-2019, 2020-2021, and 2022-present. From the 2017 start,

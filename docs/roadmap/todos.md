@@ -22,25 +22,58 @@ research-grade backtesting:
 - keep filing-triggered fast-track signals out of scope while prices are daily bars without
   filing-acceptance-time alignment.
 
-## TODO-2 — Implement Lynch category buckets
-- Start with **fast growers + stalwarts** — map to existing quality/growth signals
-- **Cyclicals later**, with sector-normalized mid-cycle earnings
-- **Skip turnarounds and asset plays** (see dismissed strategies)
-- Apply separate leverage/capex handling for utilities using the `is_utility` flag on `basics`.
+## TODO-2 — Lynch category follow-ons
+Built: fast-grower/stalwart classification and the rebalance-date `lynch_category` column
+(see [../data-models/lynch-categories.md](../data-models/lynch-categories.md)). Thresholds are
+frozen; do not tune them on returns. Remaining, in order:
 
-## TODO-3 — Define 2–4 coarse regime-conditioning indicators
-Candidates:
+1. **Per-category evaluation.** Report Quality/QVM rank IC, top-N and veto effects within each
+   `lynch_category` in `evaluate_strategies` (unchanged weights), with per-bucket row counts.
+   Local dry runs gave only ~3–23 names per bucket per year, so use a smaller top-N or
+   quintile spreads and label thin cells instead of reading them as evidence.
+2. **Category stability.** Report how often a company changes category between rebalances;
+   frequent flips mean the labels are noisy.
+3. **Small-base growth.** Decide (before looking at returns) whether a fast grower needs a
+   minimum earnings base or a growth cap, since recoveries from near-zero EPS qualify today.
+4. **Share-count coverage.** Many companies are `missing_inputs` because bulk basics lack
+   `common_shares_outstanding`; consider a dei/weighted-average share fallback.
+5. **Watchlist/dashboard label**, only after steps 1–2 look reasonable.
+6. **Cyclicals later**, with sector-normalized mid-cycle earnings; then **PEG**.
+7. Apply separate leverage/capex handling for utilities using `is_utility` (now excluded).
 
-| Indicator | Data source |
-|---|---|
-| Index vs MA200 trend | Alpaca SIP market data (company MA200 built; index regime definition remains) |
-| Credit spreads (HY OAS) | Non-EDGAR (FRED) |
-| Rate direction | Non-EDGAR (FRED) |
-| M&A deal volume | Non-EDGAR |
+**Skip turnarounds and asset plays** (see dismissed strategies).
 
-**Use as backtest splits and position-sizing inputs. Not as forecasts.** Keep the count low —
-more regimes means thinner samples and worse multiple-testing exposure against only ~2009-onward
-history.
+## TODO-3 — Market-regime indicators for backtest splits and position sizing
+**Use as backtest splits and position-sizing inputs. Not as forecasts.** At most three
+binary indicators, each evaluated on its own: combining them gives up to eight cells over only
+~39 quarterly rebalances (Alpaca SIP history starts 2016, backtest from 2017-03-31). Fix every
+rule before reading results, and confirm the 2022-onward holdout first.
+
+| # | Indicator | "On" when | Data |
+|---|---|---|---|
+| R1 | Market trend | IVV close > its MA200 on the last session strictly before the rebalance | Already in `daily_prices` (`moving_average_200d` is computed per ticker) |
+| R2 | Credit stress | HY OAS above its own trailing 3-year median (trailing only — a full-history median leaks the future) | FRED `BAMLH0A0HYM2` |
+| R3 | Rate direction | 10-year Treasury yield higher than 6 months earlier | FRED `DGS10` |
+
+M&A deal volume is dropped: there is no reliable free dated source.
+
+1. **R1 + per-regime evaluation (no new data).** Build `market_regimes.parquet` (one row per
+   session: indicator value, binary state, observation date, source/basis). Join to rebalance
+   dates with the latest observation strictly before each date. Extend `evaluate_strategies`
+   to report IC, top-N returns and veto effects by regime next to the fixed subperiods, with
+   rebalance counts per regime. Flag that 6/12-month horizons overlap between quarters.
+2. **Lynch × R1.** Report Lynch categories within each R1 regime once TODO-2 step 1 exists;
+   expect very thin cells.
+3. **FRED loader for R2/R3.** One module writing raw series under `data/raw/fred/` with series
+   ID and retrieval date. Keep any API key in configuration/keyring, never in git. First check
+   FRED terms and available history for the ICE BofA series (history may be restricted).
+   Use values published by the previous day; revisions are uncontrolled unless ALFRED
+   vintages are used.
+4. **Position sizing — specification only.** Document a portfolio brake (e.g. lower equity
+   exposure when R1 is off, strategy S4). Do not test it until a portfolio simulator exists
+   again on Alpaca data (the monthly protocol is retired).
+5. **Docs.** Add a `market_regimes` data-model page and update market-data/backtest docs as
+   each step ships.
 
 ## TODO-4 — Add 13F cloning signal
 - Whitelist of concentrated, long-holding-period managers

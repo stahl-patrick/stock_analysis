@@ -45,6 +45,7 @@ flowchart TD
 
     Feat --> QF["data/modelled/quality_features/ (Track A)"]
     Feat --> RF["data/modelled/red_flags/ (Track B)"]
+    Feat --> LC["data/modelled/lynch_categories/ (research segment)"]
     Dim["data/modelled/companies/ (dimension)"] -.->|join on cik| Conv
 ```
 
@@ -62,7 +63,7 @@ flowchart TD
 end to end: refresh the snapshot, call `extract_bulk_company_basics()` (writing
 `data/modelled/basics/bulk_company_basics.parquet`), then apply the same
 `src/stock_analysis/features/` functions used by the per-submission pipeline and write the
-split `data/modelled/{quality_features,red_flags}/bulk_features.parquet`. This mirrors the per-submission pipeline's
+split `data/modelled/{quality_features,red_flags,lynch_categories}/bulk_features.parquet`. This mirrors the per-submission pipeline's
 split across notebooks, just combined into one notebook since the bulk basics/feature steps
 have no per-filing decisions to make.
 
@@ -152,8 +153,9 @@ the bulk notebook already performs those transformations and writes separate bul
 4. Run [basics_modelling.ipynb](../notebooks/basics_modelling.ipynb) to rebuild
   `data/modelled/basics/basics.parquet` from all saved per-submission files.
 5. Run [feature_modelling.ipynb](../notebooks/feature_modelling.ipynb) to write
-  `data/modelled/quality_features/features.parquet` and
-  `data/modelled/red_flags/features.parquet`.
+  `data/modelled/quality_features/features.parquet`,
+  `data/modelled/red_flags/features.parquet` and
+  `data/modelled/lynch_categories/features.parquet`.
 
 For a new company, first seed sufficient per-submission history with
 [historical_company_facts.ipynb](../notebooks/historical_company_facts.ipynb), then run
@@ -175,6 +177,7 @@ into the screening pipeline. The two tracks remain separate; there is no automat
 | `data/modelled/basics/{basics,bulk_company_basics}.parquet` | **Slim `basics` fact** (`cik` × `period_end`): raw facts + period metadata + sector gate flags. No descriptions. Written by `basics_modelling.ipynb` / bulk. |
 | `data/modelled/quality_features/{features,bulk_features}.parquet` | **Track A** quality KPIs (`cik` × `period_end`). Written by `feature_modelling.ipynb` / bulk via `split_feature_tables()`. |
 | `data/modelled/red_flags/{features,bulk_features}.parquet` | **Track B** red-flag metrics + flags (`cik` × `period_end`). Same writers. |
+| `data/modelled/lynch_categories/{features,bulk_features}.parquet` | Lynch fast-grower/stalwart fundamental categories with reasons (`cik` × `period_end`), via `lynch_category_table()`. Same writers. See [data-models/lynch-categories.md](data-models/lynch-categories.md). |
 | `data/modelled/watchlist/watchlist.parquet` | Quality and QVM live watchlists at `(strategy, cik)` grain, with Track B vetoes. Written by `build_watchlist.ipynb`. |
 | `data/modelled/insider_transactions/insider_transactions.parquet` | Form 4 insider transactions for watchlist companies. Written by `refresh_ownership.ipynb` or `scripts/refresh_watchlist.py`. See [data-models/ownership.md](data-models/ownership.md). |
 | `data/modelled/beneficial_owners/beneficial_owners.parquet` | Schedule 13D/13G >5% holders for watchlist companies. Written by `refresh_ownership.ipynb` or `scripts/refresh_watchlist.py`. See [data-models/ownership.md](data-models/ownership.md). |

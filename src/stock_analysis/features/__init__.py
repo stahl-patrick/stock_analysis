@@ -22,6 +22,7 @@ from stock_analysis.features.red_flag_goodwill_concentration import add_goodwill
 from stock_analysis.features.red_flag_inventory_revenue_divergence import (
     add_inventory_revenue_divergence,
 )
+from stock_analysis.features.category_lynch import classify_lynch_category
 
 FLOW_METRICS = ["revenue", "net_income", "operating_income", "operating_cash_flow"]
 
@@ -98,6 +99,26 @@ RED_FLAG_TABLE_COLUMNS = [
 ]
 
 
+# Lynch categories group companies for research; they are neither a quality score
+# nor a red flag, so they are persisted as their own fact table.
+LYNCH_TABLE_COLUMNS = [
+    "eps_ttm",
+    "eps_growth_3y",
+    "revenue_growth_3y",
+    "positive_net_income_quarters_12q",
+    "roa_cv_12q",
+    "lynch_fundamental_category",
+    "lynch_fundamental_reason",
+]
+
+
+def lynch_category_table(features: pl.DataFrame) -> pl.DataFrame:
+    """Select the `lynch_categories` fact table, keyed on `(cik, period_end)` with
+    `filing_date`."""
+    keys = [k for k in (*FACT_KEYS, "filing_date") if k in features.columns]
+    return features.select(*keys, *LYNCH_TABLE_COLUMNS)
+
+
 def split_feature_tables(features: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame]:
     """Split a computed wide feature frame into (quality_features, red_flags) fact
     tables, each keyed on `(cik, period_end)`. Track A vs Track B stay separate.
@@ -117,7 +138,7 @@ def split_feature_tables(features: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataF
 
 def add_all_features(basics: pl.DataFrame) -> pl.DataFrame:
     """Add every derived feature on top of `basics`: TTM/trend/rule_of_40, then
-    Track A quality signals, then Track B red-flag signals.
+    Track A quality signals, Track B red-flag signals, and Lynch categories.
 
     This is the single entry point notebooks call: `basics` in, the full feature
     panel out. `basics` stays the harmonized source of truth; new features are
@@ -133,4 +154,4 @@ def add_all_features(basics: pl.DataFrame) -> pl.DataFrame:
     for add_feature in (*QUALITY_FEATURE_FUNCTIONS, *RED_FLAG_FEATURE_FUNCTIONS):
         features = add_feature(features)
 
-    return features
+    return classify_lynch_category(features)

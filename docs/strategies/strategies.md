@@ -82,6 +82,12 @@ carrying a large *active weight for that manager*.
 ⚠️ **Inverted intuition:** popularity across many funds is a **crowding risk flag** (exit side),
 not a buy signal.
 
+### S9 — Lynch category buckets `BUILT` (classification only)
+Fast growers and stalwarts, classified from per-share earnings growth with fixed thresholds
+(see [../data-models/lynch-categories.md](../data-models/lynch-categories.md)). Used to segment
+research results, not as a buy signal or score input. Per-bucket evaluation, cyclicals and
+PEG are tracked in [../roadmap/todos.md](../roadmap/todos.md), TODO-2.
+
 ## Dismissed strategies
 
 Do not revisit without new evidence. Reasons recorded so the analysis is not repeated.

@@ -19,6 +19,7 @@ erDiagram
     companies ||--o{ basics : "cik"
     basics ||--o| quality_features : "cik, period_end"
     basics ||--o| red_flags : "cik, period_end"
+    basics ||--o| lynch_categories : "cik, period_end"
     basics ||--o| market_features : "cik, period_end"
     companies ||--o| market_features_latest : "cik"
     companies ||--o{ watchlist : "cik"
@@ -44,6 +45,10 @@ erDiagram
         date period_end PK
     }
     red_flags {
+        string cik PK, FK
+        date period_end PK
+    }
+    lynch_categories {
         string cik PK, FK
         date period_end PK
     }
@@ -107,6 +112,7 @@ history, so its rows are not a subset of `daily_prices` rows.
 | [companies.md](companies.md) | `companies` | `cik` (dimension) | Descriptive attributes: name, tickers, sector, SIC, exchange. Single source of truth. |
 | [basics.md](basics.md) | `basics` | `cik` × `period_end` | Raw/normalized SEC facts + period metadata + sector gate flags. No descriptions, no derived metrics. |
 | [features.md](features.md) | `quality_features`, `red_flags` | `cik` × `period_end` | Derived metrics split by two-track: Track A quality KPIs vs Track B red flags. |
+| [lynch-categories.md](lynch-categories.md) | `lynch_categories` | `cik` × `period_end` | Lynch fast-grower/stalwart research segment; the stalwart size rule is applied at each backtest rebalance. |
 | [building-blocks.md](building-blocks.md) | — | — | The quarter-normalization / time-intelligence / sector helpers, plus how the regression suite validates them. |
 | [watchlist.md](watchlist.md) | `watchlist` | `cik` | Companies screened for monitoring, with a (placeholder) score, reason, and event date. |
 | [ownership.md](ownership.md) | `insider_transactions`, `beneficial_owners` | transaction / holding | Who owns/trades the watchlist names: Form 4 insiders and 13D/13G >5% holders. |

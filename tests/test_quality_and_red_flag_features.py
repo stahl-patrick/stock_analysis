@@ -16,7 +16,7 @@ from datetime import date
 import polars as pl
 import pytest
 
-from stock_analysis.features import add_all_features
+from stock_analysis.features import add_all_features, lynch_category_table
 from stock_analysis.features.safe_ratio import safe_ratio
 from stock_analysis.features.quality_gross_profitability import add_gross_profitability
 from stock_analysis.features.quality_fcf import add_fcf
@@ -377,6 +377,12 @@ def test_add_all_features_runs_end_to_end(basics: pl.DataFrame):
         "goodwill_impairment_flag_3y",
         "inventory_revenue_divergence",
         "inventory_revenue_divergence_flag",
+        "lynch_fundamental_category",
+        "lynch_fundamental_reason",
     }
     assert expected_new_columns.issubset(set(features.columns))
     assert features.height == basics.height
+    # 12 quarters are too short for 3-year TTM growth.
+    assert lynch_category_table(features)["lynch_fundamental_reason"].unique().to_list() == [
+        "insufficient_history"
+    ]
