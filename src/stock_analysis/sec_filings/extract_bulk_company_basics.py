@@ -5,7 +5,7 @@ from collections import Counter
 from collections.abc import Set
 from contextlib import ExitStack
 from dataclasses import asdict, dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from functools import partial
 from multiprocessing import get_context
 from pathlib import Path
@@ -53,6 +53,8 @@ _INSTANT_METRICS = (
     "common_shares_outstanding",
 )
 _MIN_COMMON_QUARTERS = 4
+# Look-back for deciding whether two synonym tags are aliases around a missing quarter.
+_ALIAS_WINDOW_DAYS = 450
 
 
 def _ensure_custom_synonym_groups(synonym_groups: Any) -> None:
@@ -275,10 +277,13 @@ def _extract_company_basics_rows(
             return [], f"missing_{metric}"
         quarterized[metric] = facts_by_date
 
-    common_dates = sorted(set.intersection(*(set(facts) for facts in quarterized.values())))
-    if len(common_dates) < _MIN_COMMON_QUARTERS:
+    all_common_dates = sorted(set.intersection(*(set(facts) for facts in quarterized.values())))
+    if len(all_common_dates) < _MIN_COMMON_QUARTERS:
         return [], "fewer_than_4_common_quarters"
-    if not _is_contiguous_quarter_window(common_dates):
+    # Row-based TTM/YoY features need consecutive quarters, so history before the most
+    # recent gap is dropped rather than the whole company.
+    common_dates = _latest_contiguous_run(all_common_dates)
+    if len(common_dates) < _MIN_COMMON_QUARTERS:
         return [], "non_contiguous_common_quarters"
 
     # Optional: quarterize best-effort, but a missing one only nulls its column
@@ -390,17 +395,13 @@ def _quarterize_metric(
     quarterized: dict[date, tuple[int, FinancialFact]] = {}
     first_reported: dict[date, FinancialFact] = {}
     facts_by_taxonomy = payload.get("facts", {})
-    alias_facts: list[FinancialFact] = []
-    alias_values: list[dict[tuple[date | None, date], float]] = []
+    facts_by_concept: list[list[FinancialFact]] = []
 
     for priority, concept in enumerate(concepts):
         concept_facts = _read_concept_facts(facts_by_taxonomy, concept)
         if not concept_facts:
             continue
-        latest_values = _latest_values(concept_facts)
-        if all(_agree(latest_values, other) for other in alias_values):
-            alias_values.append(latest_values)
-            alias_facts.extend(concept_facts)
+        facts_by_concept.append(concept_facts)
         for fact in concept_facts:
             if (
                 fact.period_type != "duration"
@@ -428,18 +429,57 @@ def _quarterize_metric(
                 quarterized[fact.period_end] = (priority, fact)
 
     selected = {period_end: item[1] for period_end, item in quarterized.items()}
-    if len(alias_values) > 1:
-        # A filer that moved the line to another synonym tag mid-year (e.g. nine months
-        # under one tag, the fiscal year under another) leaves a quarter no single tag can
-        # derive. Fill only those gaps from the combined facts of tags that never disagree.
+    if len(facts_by_concept) > 1:
+        _fill_gaps_across_alias_tags(selected, facts_by_concept)
+    return selected, first_reported
+
+
+def _fill_gaps_across_alias_tags(
+    selected: dict[date, FinancialFact], facts_by_concept: list[list[FinancialFact]]
+) -> None:
+    """Derive quarters no single tag can, from tags that agree around the gap.
+
+    A filer that moves a line to another synonym tag mid-year (nine months under one
+    tag, the fiscal year under another) leaves a quarter no single tag can derive. For
+    each such period end, tags count as aliases when their latest amounts agree on every
+    period they share that ends within `_ALIAS_WINDOW_DAYS` before it; older differences
+    (e.g. while there were discontinued operations) do not matter. A restatement within
+    that window (e.g. after a spin-off) signals a changed basis, so the gap stays unfilled
+    rather than mixing measures. Only gaps are filled.
+    """
+    gaps = sorted(
+        {
+            fact.period_end
+            for facts in facts_by_concept
+            for fact in facts
+            if fact.period_type == "duration" and fact.period_end is not None
+        }
+        - selected.keys()
+    )
+    for gap in gaps:
+        window_start = gap - timedelta(days=_ALIAS_WINDOW_DAYS)
+        alias_facts: list[FinancialFact] = []
+        alias_values: list[dict[tuple[date | None, date], float]] = []
+        for facts in facts_by_concept:
+            window = [fact for fact in facts if window_start < fact.period_end <= gap]
+            if not window:
+                continue
+            values = _latest_values(window)
+            if all(_agree(values, other) for other in alias_values):
+                alias_values.append(values)
+                alias_facts.extend(window)
+        if len(alias_values) < 2 or _restated(alias_facts):
+            continue
         try:
             combined = TTMCalculator(alias_facts).quarterize()
         except (TypeError, ValueError):
-            combined = []
-        for fact in combined:
-            if fact.period_end is not None and fact.numeric_value is not None:
-                selected.setdefault(fact.period_end, fact)
-    return selected, first_reported
+            continue
+        fill = next(
+            (fact for fact in combined if fact.period_end == gap and fact.numeric_value is not None),
+            None,
+        )
+        if fill is not None:
+            selected[gap] = fill
 
 
 def _latest_values(facts: list[FinancialFact]) -> dict[tuple[date | None, date], float]:
@@ -449,6 +489,17 @@ def _latest_values(facts: list[FinancialFact]) -> dict[tuple[date | None, date],
         if key not in latest or _report_order(fact) > _report_order(latest[key]):
             latest[key] = fact
     return {key: fact.numeric_value for key, fact in latest.items()}
+
+
+def _restated(facts: list[FinancialFact]) -> bool:
+    """True when one tag reports different amounts for the same period in different filings."""
+    amounts: dict[tuple[str, date | None, date], float] = {}
+    for fact in facts:
+        key = (fact.concept, fact.period_start, fact.period_end)
+        previous = amounts.setdefault(key, fact.numeric_value)
+        if abs(previous - fact.numeric_value) > 0.005 * max(abs(previous), abs(fact.numeric_value), 1.0):
+            return True
+    return False
 
 
 def _agree(
@@ -552,8 +603,12 @@ def _fiscal_year_end_month(payload: dict[str, Any], revenue_concepts: list[str])
     return derive_fiscal_year_end_month(period_ends)
 
 
-def _is_contiguous_quarter_window(periods: list[date]) -> bool:
-    return all(60 <= (current - previous).days <= 130 for previous, current in zip(periods, periods[1:]))
+def _latest_contiguous_run(periods: list[date]) -> list[date]:
+    """The trailing run of sorted period ends whose steps are each one quarter (60-130 days)."""
+    start = len(periods) - 1
+    while start > 0 and 60 <= (periods[start] - periods[start - 1]).days <= 130:
+        start -= 1
+    return periods[max(start, 0):]
 
 
 def _parse_date(value: Any) -> date | None:

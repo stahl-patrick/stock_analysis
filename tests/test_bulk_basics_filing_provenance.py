@@ -124,9 +124,55 @@ def test_bulk_basics_derive_a_quarter_across_a_retagged_concept(tmp_path: Path) 
     revenue_by_period = dict(pl.read_parquet(summary.output_path).select("period_end", "revenue").iter_rows())
     assert revenue_by_period[date(2023, 12, 31)] == 130
 
+    # Tags that disagreed years earlier (e.g. while there were discontinued operations)
+    # can still be aliases around the missing quarter.
+    old_disagreement = {
+        "RevenueFromContractWithCustomerExcludingAssessedTax": [_fact("2019-01-01", "2019-03-31", 50, "O1", 2019, "Q1", "10-Q", "2019-05-05")],
+        "RevenueFromContractWithCustomerIncludingAssessedTax": [_fact("2019-01-01", "2019-03-31", 60, "O2", 2019, "Q1", "10-Q", "2019-05-05")],
+    }
+    for concept, records in old_disagreement.items():
+        payload["facts"]["us-gaap"][concept]["units"]["USD"].extend(records)
+    (source_directory / "CIK0007654321.json").write_text(json.dumps(payload))
+    summary = extract_bulk_company_basics(source_directory, tmp_path / "basics1.parquet", publicly_traded_only=False)
+    revenue_by_period = dict(pl.read_parquet(summary.output_path).select("period_end", "revenue").iter_rows())
+    assert revenue_by_period[date(2023, 12, 31)] == 130
+
+    # A tag restated around the gap (e.g. after a spin-off) signals a changed basis, so
+    # combining it with another tag could mix measures: the gap stays unfilled.
+    restated = _fact("2023-01-01", "2023-06-30", 190, "R", 2024, "Q2", "10-Q", "2024-08-02")
+    payload["facts"]["us-gaap"]["RevenueFromContractWithCustomerExcludingAssessedTax"]["units"]["USD"].append(restated)
+    (source_directory / "CIK0007654321.json").write_text(json.dumps(payload))
+    summary = extract_bulk_company_basics(source_directory, tmp_path / "basics_r.parquet", publicly_traded_only=False)
+    assert summary.skip_reasons == {"non_contiguous_common_quarters": 1}
+    payload["facts"]["us-gaap"]["RevenueFromContractWithCustomerExcludingAssessedTax"]["units"]["USD"].remove(restated)
+
     payload["facts"]["us-gaap"].update(
         {c: {"label": c, "units": {"USD": r}} for c, r in conflicting.items()}
     )
     (source_directory / "CIK0007654321.json").write_text(json.dumps(payload))
     summary = extract_bulk_company_basics(source_directory, tmp_path / "basics2.parquet", publicly_traded_only=False)
     assert summary.skip_reasons == {"non_contiguous_common_quarters": 1}
+
+
+def test_bulk_basics_keep_the_latest_contiguous_run_after_a_gap(tmp_path: Path) -> None:
+    quarters = [  # Q2 2022 is missing for every metric
+        ("2022-01-01", "2022-03-31", "2022-05-05"),
+        ("2022-07-01", "2022-09-30", "2022-11-04"),
+        ("2022-10-01", "2022-12-31", "2023-02-20"),
+        ("2023-01-01", "2023-03-31", "2023-05-05"),
+        ("2023-04-01", "2023-06-30", "2023-08-04"),
+    ]
+    facts = [_fact(start, end, 100 + i, f"A{i}", 2022, "Q1", "10-Q", filed) for i, (start, end, filed) in enumerate(quarters)]
+    payload = {"cik": 1111111, "facts": {"us-gaap": {
+        concept: {"label": concept, "units": {"USD": facts}} for concept in _CONCEPTS.values()
+    }}}
+    source_directory = tmp_path / "companyfacts"
+    source_directory.mkdir()
+    (source_directory / "CIK0001111111.json").write_text(json.dumps(payload))
+
+    summary = extract_bulk_company_basics(source_directory, tmp_path / "basics.parquet", publicly_traded_only=False)
+
+    assert summary.companies_written == 1
+    assert pl.read_parquet(summary.output_path)["period_end"].to_list() == [
+        date(2022, 9, 30), date(2022, 12, 31), date(2023, 3, 31), date(2023, 6, 30),
+    ]

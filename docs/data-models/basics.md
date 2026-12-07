@@ -60,10 +60,17 @@ cumulative YTD 10-Q cash flow is reduced to a discrete quarter. See
 In the bulk pipeline each synonym tag is quarterized separately (EdgarTools
 `TTMCalculator`). When a filer moves a line to another tag mid-year (e.g. AMETEK's nine
 months under `RevenueFromContractWithCustomerExcludingAssessedTax` and its fiscal year under
-`…IncludingAssessedTax`), no single tag can derive that Q4. Such gaps alone are then filled
-from the combined facts of the tags that act as aliases for that company: tags that report
-the same latest amount (within 0.5%) wherever they cover the same period. Tags with
-different amounts (e.g. Mastercard's gross versus net revenue) are never combined.
+`…IncludingAssessedTax`), no single tag can derive that quarter. Such gaps alone are filled
+from the combined facts of tags that act as aliases around the gap: tags whose latest amounts
+agree (within 0.5%) on every period they share ending within 450 days before it. Tags with
+different amounts (e.g. Mastercard's gross versus net revenue) are never combined, and a gap is
+left unfilled when any of those tags was restated within the window (e.g. continuing
+operations recast after a spin-off), because the operands may be on different bases.
+
+The features use row-based TTM and year-over-year windows, so a company needs consecutive
+quarters. A company keeps its **latest unbroken run** of at least four quarters common to the
+four mandatory flow metrics; history before the most recent gap is dropped. A company with no
+such run is skipped (`non_contiguous_common_quarters`).
 
 | Attribute | Notes |
 |---|---|
