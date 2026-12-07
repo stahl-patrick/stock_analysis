@@ -19,15 +19,17 @@ from typing import Any, Iterator
 
 from _common import PROJECT_ROOT, configure_logging, write_json_atomic
 from refresh_companies import refresh_companies
+from refresh_corporate_actions import refresh_corporate_actions
 from refresh_fundamentals import refresh_fundamentals
 from refresh_watchlist import refresh_watchlist
 
 logger = logging.getLogger(__name__)
 
-_STEP_ORDER = ("companies", "fundamentals", "watchlist")
+_STEP_ORDER = ("companies", "fundamentals", "watchlist", "corporate_actions")
+# corporate_actions needs Alpaca credentials, so it runs only with --alpaca.
 _MODE_STEPS: dict[str, tuple[str, ...]] = {
-    "daily": ("fundamentals", "watchlist"),
-    "weekly": ("companies", "fundamentals", "watchlist"),
+    "daily": ("fundamentals", "watchlist", "corporate_actions"),
+    "weekly": ("companies", "fundamentals", "watchlist", "corporate_actions"),
 }
 
 
@@ -47,8 +49,8 @@ def _exclusive_lock(lock_path: Path) -> Iterator[None]:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
-def _steps_to_run(mode: str, start_from: str | None) -> tuple[str, ...]:
-    steps = _MODE_STEPS[mode]
+def _steps_to_run(mode: str, start_from: str | None, use_alpaca: bool = False) -> tuple[str, ...]:
+    steps = tuple(step for step in _MODE_STEPS[mode] if use_alpaca or step != "corporate_actions")
     if start_from is None:
         return steps
     if start_from not in steps:
@@ -73,7 +75,7 @@ def run_schedule(
     project_root: Path = PROJECT_ROOT,
 ) -> dict[str, Any]:
     """Run the scheduled steps in order under a non-blocking lock and persist run_status.json."""
-    steps = _steps_to_run(mode, start_from)
+    steps = _steps_to_run(mode, start_from, use_alpaca)
     status_path = project_root / "data" / "modelled" / "run_status.json"
     started_at = datetime.now(timezone.utc)
     record: dict[str, Any] = {
@@ -122,6 +124,8 @@ def run_schedule(
                         storage_path=storage_path,
                         project_root=project_root,
                     )
+                elif step == "corporate_actions":
+                    result = refresh_corporate_actions(project_root=project_root)
                 else:
                     raise ValueError(f"Unknown step: {step}")
 
@@ -151,7 +155,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--workers", type=int, default=4, help="Parallel bulk extraction workers.")
     parser.add_argument("--refresh-market", dest="refresh_market", action="store_true", default=None, help="Force market data rebuild.")
     parser.add_argument("--skip-market", dest="refresh_market", action="store_false", help="Skip market data rebuild.")
-    parser.add_argument("--alpaca", action="store_true", help="Fetch incremental daily bars from Alpaca.")
+    parser.add_argument("--alpaca", action="store_true", help="Fetch incremental daily bars and corporate actions from Alpaca.")
     parser.add_argument("--skip-ownership", action="store_true", help="Skip Form 4 and 13D/13G extraction.")
     parser.add_argument("--skip-events", action="store_true", help="Skip 8-K and NT 10-K/Q event extraction.")
     parser.add_argument("--top-n", type=int, default=100, help="Top N companies per strategy.")

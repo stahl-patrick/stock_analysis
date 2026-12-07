@@ -51,6 +51,44 @@ def _get_alpaca_credentials() -> tuple[str, str]:
     return api_key, api_secret
 
 
+def _request_json(
+    url: str,
+    credentials: tuple[str, str],
+    *,
+    timeout: float,
+    max_retries: int,
+    min_request_interval: float,
+) -> Any:
+    """GET one Alpaca data URL with pacing and bounded HTTP 429 retries; never logs credentials."""
+    request = Request(
+        url,
+        headers={
+            "APCA-API-KEY-ID": credentials[0],
+            "APCA-API-SECRET-KEY": credentials[1],
+            "Accept": "application/json",
+        },
+    )
+    for attempt in range(max_retries + 1):
+        try:
+            _pace_request(min_request_interval)
+            with urlopen(request, timeout=timeout) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except HTTPError as error:
+            status = error.code
+            retry_after = error.headers.get("Retry-After") if error.headers else None
+            error.close()
+            if status != 429 or attempt == max_retries:
+                raise RuntimeError(f"Alpaca request failed (HTTP {status})") from None
+            try:
+                delay = float(retry_after) if retry_after else float(2 ** attempt)
+            except ValueError:
+                delay = float(2 ** attempt)
+            sleep(min(30.0, max(0.0, delay)))
+        except (URLError, TimeoutError):
+            raise RuntimeError("Alpaca request failed or timed out") from None
+    raise RuntimeError("Alpaca request failed")
+
+
 def _coerce_bar_rows(payload: Any) -> list[dict[str, Any]]:
     if isinstance(payload, list):
         bars = payload
@@ -267,34 +305,14 @@ def fetch_alpaca_daily_bars(
         }
         seen_tokens: set[str] = set()
         while True:
-            request = Request(
+            parsed = _request_json(
                 f"https://data.alpaca.markets/v2/stocks/{quote(ticker, safe='')}/bars?"
                 + urlencode(parameters),
-                headers={
-                    "APCA-API-KEY-ID": api_key,
-                    "APCA-API-SECRET-KEY": api_secret,
-                    "Accept": "application/json",
-                },
+                (api_key, api_secret),
+                timeout=timeout,
+                max_retries=max_retries,
+                min_request_interval=min_request_interval,
             )
-            for attempt in range(max_retries + 1):
-                try:
-                    _pace_request(min_request_interval)
-                    with urlopen(request, timeout=timeout) as response:
-                        parsed = json.loads(response.read().decode("utf-8"))
-                    break
-                except HTTPError as error:
-                    status = error.code
-                    retry_after = error.headers.get("Retry-After") if error.headers else None
-                    error.close()
-                    if status != 429 or attempt == max_retries:
-                        raise RuntimeError(f"Alpaca request failed (HTTP {status})") from None
-                    try:
-                        delay = float(retry_after) if retry_after else float(2 ** attempt)
-                    except ValueError:
-                        delay = float(2 ** attempt)
-                    sleep(min(30.0, max(0.0, delay)))
-                except (URLError, TimeoutError):
-                    raise RuntimeError("Alpaca request failed or timed out") from None
             if not isinstance(parsed, dict) or "bars" not in parsed:
                 raise ValueError("Alpaca response must contain bars")
             frames.append(normalize_alpaca_daily_bars(

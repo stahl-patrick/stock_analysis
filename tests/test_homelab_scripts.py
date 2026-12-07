@@ -14,6 +14,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import refresh_companies  # noqa: E402
+import refresh_corporate_actions  # noqa: E402
 import refresh_fundamentals  # noqa: E402
 import refresh_watchlist  # noqa: E402
 import run_schedule  # noqa: E402
@@ -97,6 +98,64 @@ def test_run_schedule_executes_ordered_steps_and_writes_status(
         project_root=tmp_path,
     )
     assert called == ["fundamentals:dl=False", "watchlist"]
+
+
+def test_corporate_actions_step_runs_only_with_alpaca(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    called: list[str] = []
+    monkeypatch.setattr(run_schedule, "refresh_fundamentals", lambda **kwargs: called.append("fundamentals") or {})
+    monkeypatch.setattr(run_schedule, "refresh_watchlist", lambda **kwargs: called.append("watchlist") or {})
+    monkeypatch.setattr(
+        run_schedule, "refresh_corporate_actions", lambda **kwargs: called.append("corporate_actions") or {}
+    )
+
+    run_schedule.run_schedule("daily", use_alpaca=True, lock_path=tmp_path / "a.lock", project_root=tmp_path)
+    assert called == ["fundamentals", "watchlist", "corporate_actions"]
+    called.clear()
+    run_schedule.run_schedule("daily", lock_path=tmp_path / "a.lock", project_root=tmp_path)
+    assert called == ["fundamentals", "watchlist"]
+    with pytest.raises(ValueError, match="not part of mode"):
+        run_schedule.run_schedule(
+            "daily", start_from="corporate_actions", lock_path=tmp_path / "a.lock", project_root=tmp_path
+        )
+
+
+def test_refresh_corporate_actions_writes_actions_returns_and_listings_offline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from stock_analysis.market_data.fetch_alpaca_corporate_actions import CORPORATE_ACTION_SCHEMA
+
+    market_data = tmp_path / "data/modelled/market_data"
+    market_data.mkdir(parents=True)
+    pl.DataFrame({
+        "ticker": ["AAA", "AAA", "AAA"],
+        "trade_date": [date(2024, 1, 2), date(2024, 1, 3), date(2024, 1, 3)],
+        "close": [10.0, 10.0, 99.0],
+        "source": ["alpaca_iex", "alpaca_iex", "alpaca_iex"],
+        "adjustment": ["raw", "raw", "all"],
+    }).write_parquet(market_data / "daily_prices.parquet")
+    requests: list[dict[str, Any]] = []
+
+    def fake_fetch(start: str, end: str, **kwargs: Any) -> pl.DataFrame:
+        requests.append({"start": start, "end": end, "symbols": kwargs.get("symbols")})
+        rows = [{"action_id": "d", "action_type": "cash_dividend", "symbol": "AAA",
+                 "ex_date": date(2024, 1, 3), "process_date": date(2024, 1, 3), "cash_rate": 0.5}]
+        return pl.DataFrame(rows if kwargs.get("symbols") else [], schema=CORPORATE_ACTION_SCHEMA)
+
+    monkeypatch.setattr(refresh_corporate_actions, "fetch_alpaca_corporate_actions", fake_fetch)
+    summary = refresh_corporate_actions.refresh_corporate_actions(
+        end_date="2024-01-05", project_root=tmp_path
+    )
+
+    assert requests == [
+        {"start": "2024-01-02", "end": "2024-01-05", "symbols": ["AAA"]},
+        {"start": "2024-01-02", "end": "2024-01-05", "symbols": None},
+    ]
+    returns = pl.read_parquet(market_data / "total_return.parquet")
+    assert returns["total_return"].to_list() == [None, pytest.approx(0.05)]
+    assert pl.read_parquet(market_data / "listing_history.parquet")["status"].to_list() == ["active"]
+    assert summary["dividend_days"] == 1 and summary["corporate_actions"] == 1
 
 
 def test_run_schedule_writes_failed_status_on_error(

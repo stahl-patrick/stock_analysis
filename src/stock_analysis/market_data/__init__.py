@@ -9,7 +9,10 @@ from stock_analysis.market_data.build_company_daily_prices import (
     build_company_daily_prices,
     filter_company_daily_prices,
 )
+from stock_analysis.market_data.build_listing_history import build_listing_history
 from stock_analysis.market_data.build_stooq_security_bridge import build_stooq_security_bridge
+from stock_analysis.market_data.build_total_return_series import build_total_return_series
+from stock_analysis.market_data.fetch_alpaca_corporate_actions import fetch_alpaca_corporate_actions
 from stock_analysis.market_data.build_latest_market_snapshot import build_latest_market_snapshot
 from stock_analysis.market_data.extract_stooq_daily_prices import (
     extract_stooq_daily_prices,
@@ -24,6 +27,9 @@ __all__ = [
     "build_company_daily_prices",
     "filter_company_daily_prices",
     "build_stooq_security_bridge",
+    "build_listing_history",
+    "build_total_return_series",
+    "fetch_alpaca_corporate_actions",
     "build_latest_market_snapshot",
     "extract_stooq_daily_prices",
     "normalize_alpaca_daily_bars",

@@ -7,11 +7,17 @@ strategy) and delete it here.
 ## TODO-1 — Make market data point-in-time and total-return capable
 
 Latest Stooq US daily OHLCV ingestion, market cap, FCF yield, MA200, price momentum, and
-price/liquidity universe filters are implemented. Remaining before research-grade backtesting:
+price/liquidity universe filters are implemented. Alpaca corporate actions, daily total
+returns from raw closes, and market-wide delisting/merger outcomes are implemented for the
+priced (currently watchlist) universe; see
+[../data-models/corporate-actions.md](../data-models/corporate-actions.md). Remaining before
+research-grade backtesting:
 
-- retain source/bar versions so later Stooq adjustments cannot rewrite history silently;
-- add dividend/total-return support;
-- source reliable delisting returns and historical membership to control survivorship bias;
+- retain source/bar versions so later provider adjustments cannot rewrite history silently
+  (lower priority: total returns are computed from raw closes and stored actions);
+- price a survivorship-free universe: raw bars for delisted securities and a dated
+  security master (CUSIP/symbol reuse) so historical membership can be reconstructed;
+- value spin-offs and rights (now flagged as unhandled, with null returns);
 - keep filing-triggered fast-track signals out of scope while source data remains delayed.
 
 ## TODO-2 — Implement Lynch category buckets

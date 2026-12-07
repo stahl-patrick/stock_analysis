@@ -30,7 +30,8 @@ writes multiple files is not an atomic transaction across those files.
 # Daily (Tue–Sat ~07:00 EET): companyfacts.zip + fundamentals + watchlist + ownership + 8-K/NT events
 .venv/bin/python scripts/run_schedule.py daily
 
-# Daily with Alpaca incremental IEX bars for provisional watchlist tickers
+# Daily with Alpaca incremental IEX bars for provisional watchlist tickers, then corporate
+# actions, total returns and listing history (scripts/refresh_corporate_actions.py)
 .venv/bin/python scripts/run_schedule.py daily --alpaca
 
 # Weekly (Sun ~07:00 EET): bulk submissions + companies dimension + full daily flow
@@ -80,6 +81,7 @@ history starts in July 2020. OTC tickers return no IEX bars.
 | [../scripts/refresh_companies.py](../scripts/refresh_companies.py) | Rebuild `companies.parquet` from local SEC submissions. | `--download` (pulls bulk `submissions.zip`) |
 | [../scripts/refresh_fundamentals.py](../scripts/refresh_fundamentals.py) | Extract bulk `basics`, `quality_features`, and `red_flags` from `companyfacts/`. | `--download` (pulls `companyfacts.zip` + reference only), `--cik 0000789019` (repeatable per-CIK refresh), `--workers 4` |
 | [../scripts/refresh_watchlist.py](../scripts/refresh_watchlist.py) | Publish `watchlist.parquet`, optional market snapshot refresh, Form 4 / 13D / 13G ownership, and `NT 10-K/Q` + `8-K` (`4.01`, `4.02`, `5.02`, `2.02`) events. | `--refresh-market`, `--alpaca`, `--skip-ownership`, `--skip-events`, `--top-n 100`, `--ownership-top-n 25` |
+| [../scripts/refresh_corporate_actions.py](../scripts/refresh_corporate_actions.py) | Fetch Alpaca corporate actions (holder actions for priced tickers, delistings and renames market-wide) and rebuild `total_return` and `listing_history` ([data model](data-models/corporate-actions.md)). Needs Alpaca keys. | `--source alpaca_iex`, `--start`, `--end`, `--requests-per-minute 180` |
 
 ## 3. Recommended Home-Lab Schedule
 
