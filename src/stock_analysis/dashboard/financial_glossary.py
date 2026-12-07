@@ -39,10 +39,11 @@ INSTANT_NOTE = (
     "year-end (Q4) balance; nothing is summed."
 )
 PROVENANCE_NOTE = (
-    "The form and filing date shown are representative: they belong to the filing that supplied "
-    "the period's revenue fact. Other values for the same period may come from a different "
-    "filing, and a later filing (e.g. next year's 10-K comparative column) often replaces the "
-    "original one."
+    "The form and filing date shown belong to the filing that first made the period available "
+    "(once revenue, net income, operating income and operating cash flow were all reported). "
+    "The values are the latest reported ones, so a later filing (e.g. next year's 10-K "
+    "comparative column) may have restated them. Quarters filed before the company tagged XBRL "
+    "data or went public show the date of the first later report that included them."
 )
 
 

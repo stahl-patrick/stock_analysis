@@ -628,16 +628,16 @@ else:
     )
 priced = view.filter(pl.col("market_cap").is_not_null() | pl.col("fcf_yield").is_not_null())
 if not priced.is_empty():
-    # Most historical quarters carry the filing date of a later report that restated them as
-    # comparatives, so their "filing-date" price is from years later; show only timely rows.
+    # Quarters filed before XBRL tagging or a listing carry a later report's filing date, so
+    # their "filing-date" price is from much later; show only timely rows.
     market_view = priced.filter(
         (pl.col("filing_date") - pl.col("period_end")).dt.total_days() <= MAX_FILING_LAG_DAYS
     ).sort("trade_date")
     st.caption(
         f"Valuation at filing dates: {market_view.height} of {priced.height} priced quarters in "
         f"range were filed within {MAX_FILING_LAG_DAYS} days of period end. The others are "
-        "omitted because their recorded filing date is a later report that restated the "
-        "quarter, so their price would come from a later date."
+        "omitted because they were first reported in a later filing (for example before the "
+        "company tagged XBRL data or went public), so their price would come from a later date."
     )
     if not market_view.is_empty():
         left, right = st.columns(2)
@@ -663,7 +663,7 @@ st.divider()
 st.caption(
     "All flow metrics are trailing twelve months from discrete quarters reported in 10-K/10-Q "
     "XBRL; balance-sheet values are at quarter end. Missing values are shown as gaps, never "
-    "as zero. Filing dates come from the representative submission for each quarter, which "
-    "for older quarters is often a later report that restated them."
+    "as zero. Filing dates are when each quarter was first available in a 10-K/10-Q; values "
+    "are the latest reported and may include later restatements."
 )
 st.caption(_data.DISCLAIMER)

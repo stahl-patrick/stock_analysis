@@ -77,10 +77,10 @@ with four workers (1.11x); full-snapshot speedup has not been measured.
 
 Two caveats:
 
-- A bulk basics row's `submission_number`/`form`/`filing_date`/`is_amendment` are taken from
-  the **revenue** fact for that period and are representative, not exhaustive — the other
-  metrics for the same `period_end` can, in principle, come from a different accession
-  (e.g. a restatement).
+- A bulk basics row's `submission_number`/`form`/`filing_date`/`is_amendment` identify the
+  filing that first made the period available, while its values are the latest reported
+  (possibly restated) ones — see
+  [bulk filing provenance](data-models/basics.md#bulk-filing-provenance).
 - The underlying **quarterization algorithm** still differs from the per-submission
   pipeline's hand-rolled `normalize_discrete_quarters()` (bulk uses `edgar.ttm.TTMCalculator`,
   which classifies periods by actual duration in days instead of assuming 10-Q values are

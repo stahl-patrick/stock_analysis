@@ -10,7 +10,7 @@ daily-prices contract; the semantic layer does not delete source data.
 |---|---|---|
 | Date | One calendar day, 1990 through the end of next year | Year, sortable `2026-q1`, `yyyyMM`, ISO date, and Year/Quarter/Month/Date hierarchy |
 | Company | One CIK from `companies/companies.parquet` | Ticker, name, combined label, sector, exchanges, and a single Is Listed boolean |
-| Basic Metrics | One `(cik, period_end)` from `basics/bulk_company_basics.parquet` | Discrete quarterly flows, balance-sheet snapshots, and representative filing provenance |
+| Basic Metrics | One `(cik, period_end)` from `basics/bulk_company_basics.parquet` | Discrete quarterly flows, balance-sheet snapshots, and first-available filing provenance |
 | Features | One `(cik, period_end)` from `quality_features/bulk_features.parquet` | Quality KPIs only: TTM, growth, FCF, profitability, Piotroski, issuance, and ROA |
 | Stock Quotations | One `(cik, trade_date)` from `market_data/selected_company_prices.parquet` | Selected company security's daily OHLCV and filing-window measures |
 
@@ -110,10 +110,11 @@ Missing or stale prices remain blank, including the derived return. Daily marker
 non-trading disclosure date are absent; the filing table still shows the disclosure date.
 
 **These are observed disclosure-window prices, not verified original earnings reactions.**
-The bulk parser selects representative filing provenance from the revenue fact and can point
-to a later comparative filing or restatement. A historical quarter and a newer quarter can
-therefore share a filing date. The model preserves these facts rather than relabeling that date
-as the original announcement.
+The bulk parser records the filing that first made each quarter available (see
+[bulk filing provenance](basics.md#bulk-filing-provenance)), but the values may be later
+restatements. Quarters filed before XBRL tagging or before a listing carry a later report's
+date, so a historical quarter and a newer quarter can share a filing date. The model preserves
+these facts rather than relabeling that date as the original announcement.
 
 Daily data has no acceptance-time alignment; a filing-day close can precede an after-hours
 filing. Earnings may already have been disclosed in an earlier press release or 8-K. The latest

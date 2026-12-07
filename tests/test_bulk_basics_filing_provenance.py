@@ -1,0 +1,86 @@
+from __future__ import annotations
+
+import json
+from datetime import date
+from pathlib import Path
+
+import polars as pl
+
+from stock_analysis.sec_filings.extract_bulk_company_basics import extract_bulk_company_basics
+
+_CONCEPTS = {
+    "revenue": "Revenues",
+    "net_income": "NetIncomeLoss",
+    "operating_income": "OperatingIncomeLoss",
+    "operating_cash_flow": "NetCashProvidedByUsedInOperatingActivities",
+}
+
+
+def _fact(start: str, end: str, value: float, accession: str, fy: int, fp: str, form: str, filed: str) -> dict:
+    return {
+        "start": start, "end": end, "val": value, "accn": accession,
+        "fy": fy, "fp": fp, "form": form, "filed": filed,
+    }
+
+
+def _facts(metric: str) -> list[dict]:
+    q1, q2, q3 = ("2023-01-01", "2023-03-31"), ("2023-04-01", "2023-06-30"), ("2023-07-01", "2023-09-30")
+    facts = [
+        _fact(*q2, 110, "A2", 2023, "Q2", "10-Q", "2023-08-04"),
+        _fact("2023-01-01", "2023-06-30", 210, "A2", 2023, "Q2", "10-Q", "2023-08-04"),
+        _fact(*q3, 120, "A3", 2023, "Q3", "10-Q", "2023-11-03"),
+        _fact("2023-01-01", "2023-09-30", 330, "A3", 2023, "Q3", "10-Q", "2023-11-03"),
+        _fact("2023-01-01", "2023-12-31", 460, "A4", 2023, "FY", "10-K", "2024-02-20"),
+        _fact("2024-01-01", "2024-03-31", 140, "A5", 2024, "Q1", "10-Q", "2024-05-03"),
+        # Next year's 10-Q repeats Q1 2023 as a restated comparative column.
+        _fact(*q1, 105, "A5", 2024, "Q1", "10-Q", "2024-05-03"),
+        # A fact filed before its own period end is a data error, never the first report.
+        _fact("2024-01-01", "2024-03-31", 140, "BAD", 2024, "Q1", "10-Q", "2024-03-01"),
+        _fact("2024-04-01", "2024-06-30", 150, "A6", 2024, "Q2", "10-Q", "2024-08-02"),
+        _fact(*q2, 112, "A6", 2024, "Q2", "10-Q", "2024-08-02"),
+    ]
+    if metric != "operating_cash_flow":
+        # Operating cash flow was not tagged in the original Q1 2023 10-Q.
+        facts.append(_fact(*q1, 100, "A1", 2023, "Q1", "10-Q", "2023-05-05"))
+    return facts
+
+
+def test_bulk_basics_filing_date_is_first_report_of_the_quarter(tmp_path: Path) -> None:
+    payload = {
+        "cik": 1234567,
+        "facts": {
+            "us-gaap": {
+                concept: {"label": concept, "units": {"USD": _facts(metric)}}
+                for metric, concept in _CONCEPTS.items()
+            }
+        },
+    }
+    source_directory = tmp_path / "companyfacts"
+    source_directory.mkdir()
+    (source_directory / "CIK0001234567.json").write_text(json.dumps(payload))
+
+    summary = extract_bulk_company_basics(
+        source_directory, tmp_path / "basics.parquet", publicly_traded_only=False
+    )
+    rows = {
+        row["period_end"]: row
+        for row in pl.read_parquet(summary.output_path)
+        .select("period_end", "filing_date", "submission_number", "form", "revenue")
+        .to_dicts()
+    }
+
+    def provenance(period_end: date) -> tuple:
+        row = rows[period_end]
+        return row["filing_date"], row["submission_number"], row["form"]
+
+    # A later comparative restates the value but not when the quarter was first reported.
+    assert provenance(date(2023, 6, 30)) == (date(2023, 8, 4), "A2", "10-Q")
+    assert rows[date(2023, 6, 30)]["revenue"] == 112
+    assert provenance(date(2023, 9, 30)) == (date(2023, 11, 3), "A3", "10-Q")
+    # Q4 is derived from the 10-K and first known when the 10-K was filed.
+    assert provenance(date(2023, 12, 31)) == (date(2024, 2, 20), "A4", "10-K")
+    assert provenance(date(2024, 3, 31)) == (date(2024, 5, 3), "A5", "10-Q")
+    # Available only once all mandatory flow metrics were reported; the value stays the
+    # latest (restated) one.
+    assert provenance(date(2023, 3, 31)) == (date(2024, 5, 3), "A5", "10-Q")
+    assert rows[date(2023, 3, 31)]["revenue"] == 105

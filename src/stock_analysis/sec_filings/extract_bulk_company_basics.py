@@ -268,8 +268,9 @@ def _extract_company_basics_rows(
     metric_concepts: dict[str, list[str]],
 ) -> tuple[list[dict[str, Any]], str | None]:
     quarterized: dict[str, dict[date, FinancialFact]] = {}
+    first_reported: dict[str, dict[date, FinancialFact]] = {}
     for metric in _FLOW_METRICS:
-        facts_by_date = _quarterize_metric(payload, metric_concepts[metric])
+        facts_by_date, first_reported[metric] = _quarterize_metric(payload, metric_concepts[metric])
         if not facts_by_date:
             return [], f"missing_{metric}"
         quarterized[metric] = facts_by_date
@@ -283,7 +284,7 @@ def _extract_company_basics_rows(
     # Optional: quarterize best-effort, but a missing one only nulls its column
     # for a period (via .get() below) instead of dropping the company.
     for metric in _OPTIONAL_FLOW_METRICS:
-        quarterized[metric] = _quarterize_metric(payload, metric_concepts[metric])
+        quarterized[metric], _ = _quarterize_metric(payload, metric_concepts[metric])
 
     instant_values = {
         metric: _align_instant_metric(
@@ -304,11 +305,17 @@ def _extract_company_basics_rows(
         calendar_anchor = anchor_period_end(period_end)
         calendar_quarter = (calendar_anchor.month - 1) // 3 + 1
 
-        # Provenance (submission_number/form/filing_date/is_amendment) is taken from
-        # the revenue fact for this period. Other metrics for the same period_end
-        # can, in principle, come from a different accession (e.g. a restatement),
-        # so this is a representative, not exhaustive, attribution.
+        # Provenance (submission_number/form/filing_date/is_amendment) is the filing
+        # that made the period available: the latest of the mandatory flow metrics'
+        # first reports. Values are the latest reported ones, so a later restatement
+        # changes the value but not this date.
         revenue_fact = quarterized["revenue"][period_end]
+        first_reports = [first_reported[metric].get(period_end) for metric in _FLOW_METRICS]
+        provenance = max(
+            (fact for fact in first_reports if fact is not None),
+            key=_report_order,
+            default=revenue_fact,
+        )
 
         total_assets = instant_values["total_assets"].get(period_end)
         total_liabilities = instant_values["total_liabilities"].get(period_end)
@@ -318,13 +325,13 @@ def _extract_company_basics_rows(
 
         rows.append(
             {
-                "submission_number": revenue_fact.accession or None,
+                "submission_number": provenance.accession or None,
                 "cik": cik,
-                "form": revenue_fact.form_type or None,
+                "form": provenance.form_type or None,
                 "is_amendment": bool(
-                    revenue_fact.form_type and revenue_fact.form_type.endswith("/A")
+                    provenance.form_type and provenance.form_type.endswith("/A")
                 ),
-                "filing_date": revenue_fact.filing_date,
+                "filing_date": provenance.filing_date,
                 "period_end": period_end,
                 "fiscal_year": fiscal_year,
                 "fiscal_quarter": fiscal_quarter,
@@ -365,14 +372,38 @@ def _optional_value(facts_by_date: dict[date, FinancialFact], period_end: date) 
     return fact.numeric_value if fact is not None else None
 
 
-def _quarterize_metric(payload: dict[str, Any], concepts: list[str]) -> dict[date, FinancialFact]:
+def _report_order(fact: FinancialFact) -> tuple[date, str]:
+    return fact.filing_date or date.min, fact.accession or ""
+
+
+def _quarterize_metric(
+    payload: dict[str, Any], concepts: list[str]
+) -> tuple[dict[date, FinancialFact], dict[date, FinancialFact]]:
+    """Return the latest discrete-quarter fact per period_end, and the earliest filed
+    duration fact ending on each period_end.
+
+    `TTMCalculator` keeps the most recently filed fact per period, usually a later
+    report's comparative column, so the original report is taken from the raw facts.
+    A fact filed before its period ends is invalid and never counts as the first report.
+    """
     quarterized: dict[date, tuple[int, FinancialFact]] = {}
+    first_reported: dict[date, FinancialFact] = {}
     facts_by_taxonomy = payload.get("facts", {})
 
     for priority, concept in enumerate(concepts):
         concept_facts = _read_concept_facts(facts_by_taxonomy, concept)
         if not concept_facts:
             continue
+        for fact in concept_facts:
+            if (
+                fact.period_type != "duration"
+                or fact.filing_date is None
+                or fact.filing_date < fact.period_end
+            ):
+                continue
+            existing_first = first_reported.get(fact.period_end)
+            if existing_first is None or _report_order(fact) < _report_order(existing_first):
+                first_reported[fact.period_end] = fact
         try:
             facts = TTMCalculator(concept_facts).quarterize()
         except (TypeError, ValueError):
@@ -389,7 +420,7 @@ def _quarterize_metric(payload: dict[str, Any], concepts: list[str]) -> dict[dat
             if existing_key is None or candidate_key > existing_key:
                 quarterized[fact.period_end] = (priority, fact)
 
-    return {period_end: item[1] for period_end, item in quarterized.items()}
+    return {period_end: item[1] for period_end, item in quarterized.items()}, first_reported
 
 
 def _align_instant_metric(

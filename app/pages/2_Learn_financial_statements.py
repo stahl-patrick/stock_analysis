@@ -139,8 +139,8 @@ def _filing_text(row: dict[str, Any]) -> str:
         return "unknown."
     accession = f", accession {row['submission_number']}" if row["submission_number"] else ""
     return (
-        f"{row['form']} filed {row['filing_date']}{accession} — representative filing (the one "
-        "that supplied this period's revenue)."
+        f"{row['form']} filed {row['filing_date']}{accession} — the filing that first made this "
+        "period available."
     )
 
 

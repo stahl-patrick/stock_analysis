@@ -154,7 +154,7 @@ table 'Basic Metrics'
 		displayFolder: Coverage
 		lineageTag: 04ee38ef-3943-47df-862a-a4b8e3fe6a0b
 
-	/// Representative SEC accession number for the quarterly bulk row.
+	/// SEC accession number of the filing that first made the quarter available.
 	column 'Submission Number'
 		dataType: string
 		lineageTag: 2596dc5d-3200-43e8-9487-d72551383715
@@ -170,7 +170,7 @@ table 'Basic Metrics'
 		summarizeBy: none
 		sourceColumn: cik
 
-	/// SEC form associated with the representative revenue fact.
+	/// SEC form of the filing that first made the quarter available.
 	column Form
 		dataType: string
 		lineageTag: 7c9236fa-65df-4d84-b752-189e62a5dad7
@@ -184,7 +184,7 @@ table 'Basic Metrics'
 		summarizeBy: none
 		sourceColumn: is_amendment
 
-	/// Date the representative filing was submitted to the SEC.
+	/// Date the quarter was first available in an SEC 10-K/10-Q filing; values may be later restatements.
 	column 'Filing Date'
 		dataType: dateTime
 		formatString: yyyy-MM-dd

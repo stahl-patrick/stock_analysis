@@ -11,11 +11,11 @@ flags only. **No company descriptions** (name/ticker/sector/SIC live on the
 
 | Attribute | Description |
 |---|---|
-| `submission_number` | Accession number. In the bulk pipeline this is the accession of the row's *revenue* fact — representative provenance, not a key (the grain is `cik` × `period_end`). |
+| `submission_number` | Accession number. In the bulk pipeline this is the filing that first made the period available (see [bulk filing provenance](#bulk-filing-provenance)) — provenance, not a key (the grain is `cik` × `period_end`). |
 | `cik` | Zero-padded 10-digit SEC CIK. Join key to the [companies dimension](companies.md). |
 | `form` | `10-K`, `10-K/A`, `10-Q`, or `10-Q/A`. |
 | `is_amendment` | True if `form` ends in `/A`. |
-| `filing_date` | Date the submission was filed with the SEC. |
+| `filing_date` | Date the submission was filed with the SEC. In the bulk pipeline, the date the period was first available (see below). |
 | `period_end` | Fiscal period end date the filing covers. |
 | `fiscal_year` | Fiscal year **derived from `period_end`**, not read from the filer's tags. |
 | `fiscal_quarter` | `1`–`4`, derived alongside `fiscal_year`. |
@@ -27,6 +27,29 @@ Both pipelines derive `fiscal_year`/`fiscal_quarter` through the same shared
 [derive_fiscal_coordinates()](../../src/stock_analysis/basics/fiscal_coordinates.py) rule — see
 [building-blocks.md](building-blocks.md#fiscal-coordinates) for why filer-supplied fiscal tags
 are not trusted.
+
+### Bulk filing provenance
+
+Company Facts repeats each quarter in later reports as a comparative column, and
+`edgar.ttm.TTMCalculator` keeps the most recently filed fact per period. The bulk pipeline
+therefore takes `submission_number`/`form`/`is_amendment`/`filing_date` from the raw facts,
+not from the selected values:
+
+- For each mandatory flow metric (revenue, net income, operating income, operating cash
+  flow), the **first report** of a period is the earliest-filed 10-K/10-Q (or amendment)
+  duration fact ending on its `period_end` — any synonym concept, any duration (quarter, YTD
+  or fiscal year). A derived Q4 is therefore first reported by the 10-K.
+- The row's provenance is the **latest of those four first reports**: the period is complete
+  only once all mandatory metrics are public. Usually all four come from the same filing.
+- Facts with a filing date before their own period end are data errors and are ignored.
+
+**Values are not point-in-time.** Each metric's value is the most recently reported one, so a
+later restatement changes the value but not `filing_date`. Quarters that were filed before
+the company tagged XBRL (roughly before 2009–2011, by filer size) or before it went public
+get the date of the first later report that included them; they keep a long
+`filing_date` − `period_end` lag. On three real Company Facts snapshots (Mastercard,
+e.l.f. Beauty, Snowflake), 9 of 138 rows had a lag above 120 days, all for those reasons;
+the median lag was 31–39 days.
 
 ## Flow (period-sum) metrics
 

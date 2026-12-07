@@ -42,11 +42,12 @@ which does not run JavaScript. All data-derived text is HTML-escaped.
 ## Limitations shown in the app
 
 - Statements are the project's standardized subset of SEC Company Facts, not the as-filed
-  documents. `basics` filing provenance is the latest filing that reported the period's revenue,
-  often a later report's comparative column.
-- Because of that provenance, about 91% of `basics` rows carry a filing date long after period end,
-  and historical market cap / FCF yield are aligned to it. The company page plots only quarters
-  filed within 120 days of period end.
+  documents. `basics` filing provenance is the filing that first made the period available;
+  values are the latest reported, possibly restated, figures (see
+  [bulk filing provenance](data-models/basics.md#bulk-filing-provenance)).
+- Quarters reported before the company tagged XBRL or went public carry the date of a later
+  report. Historical market cap / FCF yield are aligned to the filing date, so the company page
+  plots only quarters filed within 120 days of period end.
 - Watchlist percentiles are computed among companies that passed the market filters. With prices
   only for the watchlist universe (Alpaca IEX), peer groups are small; the page warns about this.
 - Financial companies have several red-flag checks disabled by design; the company page lists

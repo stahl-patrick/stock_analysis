@@ -650,7 +650,7 @@ def validate_backtest_inputs(
         "dividends": "Dated cash distributions, reinvestment and withholding are not validated",
         "corporate_actions": "Splits, adjustments, delistings and terminal payouts are not validated",
         "historical_membership": "Current security/company mappings do not establish a survivorship-controlled historical universe",
-        "point_in_time_fundamentals": "Bulk representative filing dates and restated facts are not as-known-at-the-time evidence",
+        "point_in_time_fundamentals": "Bulk filing dates are first-available dates, but values are latest restated facts, not as-known-at-the-time evidence",
         "tax_rules": "Historical tax/account eligibility rules and fee assumptions are not validated",
     }.items():
         dependencies[name] = {
