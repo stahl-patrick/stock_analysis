@@ -98,6 +98,60 @@ Built: Form 4 insider transactions + 13D/13G beneficial owners (see
 - **Insider cluster-buy detection** — aggregate code-`P` buys (≥ N distinct insiders in a
   window), gated through Track A/B (S5). A modelling step on `insider_transactions`.
 
+## TODO-9 — Thesis-to-price alignment and valuation convergence
+Test whether Quality—and future investment theses (e.g. Lynch categories, thematic baskets)—are
+aligned with stock prices, and whether mispriced quality converges to better valuations over
+time once broad market trends are stripped out. Treat the assumption ("quality stocks
+eventually get a good valuation") as a hypothesis to test, explicitly checking its two main
+failure modes: quality already priced in (multiple compression) and trailing quality decay.
+
+### Thesis-agnostic input contract
+Keep the interface small: a dated table keyed on `(thesis_id, as_of_date, cik)` with
+`thesis_score`, `thesis_pct`, `thesis_tier`, and separate `forensic_veto` (never blended).
+Quantitative screens (`strategy_scores.parquet`, `watchlist.parquet`) already fit this shape;
+future qualitative/thematic theses (e.g. [../thesis/robotic-automation/](../thesis/robotic-automation/))
+only need explicit entry/review dates to avoid look-ahead bias.
+
+### Four analytical lenses
+1. **Cross-sectional snapshot alignment.** Compare `thesis_pct` against within-sector
+   valuation percentiles (`fcf_yield`, inverted TTM P/E and P/S) and trend context
+   (`above_moving_average_200d`, `momentum_12_1_price_return`). Compute Spearman rank
+   correlation (is quality already priced higher?) and classify into frozen 2×2 quadrants
+   (High/Low Thesis × Cheap/Expensive within sector).
+2. **Market- and sector-adjusted excess returns.** Measure forward returns minus `IVV` and
+   minus sector equal-weight, preferring `total_return.parquet` where available. Extend
+   [add_forward_returns.py](../../src/stock_analysis/backtest/add_forward_returns.py) horizons
+   beyond `(3, 6, 12)` months to include `24` and `36` months (flagging heavy quarterly overlap).
+3. **Return decomposition and persistence.** Over 12m/24m/36m horizons, decompose log price
+   return into fundamental growth (FCF/sh or EPS/sh) plus valuation multiple change
+   ($\Delta$P/FCF or $\Delta$P/E) for positive-denominator observations (report non-positive
+   counts separately; never drop silently or substitute zero). Also track valuation-percentile
+   convergence for High-Thesis/Cheap stocks and thesis-tier persistence over 1–3 years.
+4. **Regime conditioning.** Condition snapshot correlations, excess returns, and multiple
+   re-rating on TODO-3's R1 (`IVV > MA200`) and individual stock trend (`close > MA200`).
+
+### Phased delivery
+1. **Freeze protocol & holdout.** Confirm the 2017–2021 dev / 2022+ holdout split in
+   [../strategies/watchlist-backtest.md](../strategies/watchlist-backtest.md) and freeze
+   valuation metrics, quadrant cutoffs, and horizons before inspecting holdout outcomes.
+2. **Live alignment view (Watchlist dashboard).** Add a Thesis-vs-Valuation scatter/quadrant
+   view to the Streamlit Watchlist page via
+   [explain_watchlist.py](../../src/stock_analysis/dashboard/explain_watchlist.py)
+   (`quality_score` vs. valuation percentile / `fcf_yield`, colored by `above_moving_average_200d`).
+3. **Historical convergence diagnostics.** Add a pure-Polars evaluation module under
+   `src/stock_analysis/backtest/` consuming the generic thesis table, `daily_prices` /
+   `total_return`, and `basics`, run via a notebook on `quality` and `qvm`.
+4. **Second thesis check.** Run a second thesis (e.g. `lynch_fast_grower` or a dated
+   `robotic_automation` basket) through the same function to verify the interface is
+   thesis-agnostic.
+
+### Limitations to carry on every output
+- Current Alpaca SIP history starts in 2016 and is not survivorship-free or point-in-time
+  (`point_in_time_safe=false`, `survivorship_controlled=false`, `restatement_controlled=false`);
+  missing delisted companies bias historical convergence upward.
+- 24–36 month horizons cover only ~3 non-overlapping periods since 2017; treat results as
+  directional research evidence, not statistical proof.
+
 ## TODO-6 — Storage/reconciliation evolutions (deferred by design)
 Rationale and recommended approaches are captured in
 [../architecture.md](../architecture.md#design-decisions-captured-for-the-future). Not
