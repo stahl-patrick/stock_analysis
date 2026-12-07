@@ -13,6 +13,9 @@ TERMINAL_ACTION_TYPES = (
     "redemption",
 )
 _STOCK_CONSIDERATION = ("stock_merger", "stock_and_cash_merger")
+# Terminal actions of different types this close together are alternative or prorated legs
+# of one deal (e.g. a cash-or-stock election), so no single leg is the holder's outcome.
+_ELECTION_WINDOW_DAYS = 31
 
 
 def build_listing_history(
@@ -33,7 +36,9 @@ def build_listing_history(
         cash_rate + (new_rate / old_rate) * acquirer close on or before the end date
 
     and is 0.0 for a worthless removal. It stays null when a stock component cannot be
-    priced, so missing value is never reported as a total loss. `delisting_return`
+    priced, or when the ticker has terminal actions of different types within 31 days of
+    its end (`consideration_ambiguous`, e.g. a cash-or-stock election), so missing value is
+    never reported as a total loss. `delisting_return`
     compares it with the ticker's last raw close on or before the end date.
 
     `status` is `delisted`, `renamed`, `active` (priced within `stale_after_days` of
@@ -56,6 +61,21 @@ def build_listing_history(
     span = closes.group_by("ticker").agg(
         pl.col("trade_date").min().alias("first_trade_date"),
         pl.col("trade_date").max().alias("last_trade_date"),
+    )
+    terminal = corporate_actions.filter(
+        pl.col("action_type").is_in(TERMINAL_ACTION_TYPES) & pl.col("symbol").is_not_null()
+    ).select(
+        pl.col("symbol").str.to_uppercase().alias("ticker"),
+        "action_type",
+        pl.coalesce("effective_date", "payable_date", "process_date").alias("end_date"),
+    )
+    ambiguous = (
+        terminal.filter(
+            pl.col("end_date")
+            >= pl.col("end_date").max().over("ticker") - pl.duration(days=_ELECTION_WINDOW_DAYS)
+        )
+        .group_by("ticker")
+        .agg((pl.col("action_type").n_unique() > 1).alias("consideration_ambiguous"))
     )
     ending = (
         corporate_actions.filter(
@@ -116,14 +136,19 @@ def build_listing_history(
         )
         .select("ticker", "successor_close_date", "successor_close")
     )
-    history = history.join(last_close, on=["ticker", "_price_cutoff"], how="left").join(
-        successor_close, on="ticker", how="left"
+    history = (
+        history.join(last_close, on=["ticker", "_price_cutoff"], how="left")
+        .join(successor_close, on="ticker", how="left")
+        .join(ambiguous, on="ticker", how="left")
+        .with_columns(pl.col("consideration_ambiguous").fill_null(False))
     )
 
     action = pl.col("end_action_type")
     stock_value = pl.col("successor_shares_per_share") * pl.col("successor_close")
     delisting_value = (
-        pl.when(action == "worthless_removal")
+        pl.when(pl.col("consideration_ambiguous"))
+        .then(None)
+        .when(action == "worthless_removal")
         .then(0.0)
         .when(action.is_in(_STOCK_CONSIDERATION))
         .then(pl.col("cash_rate").fill_null(0.0) + stock_value)
@@ -158,6 +183,7 @@ def build_listing_history(
             "end_action_type",
             "end_action_id",
             "terminal_action_count",
+            "consideration_ambiguous",
             "successor_symbol",
             "cash_rate",
             "successor_shares_per_share",

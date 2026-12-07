@@ -53,6 +53,18 @@ _SHARE_RATE_FIELDS = {
     "spin_off": ("source_rate", "new_rate"),
 }
 _URL = "https://data.alpaca.markets/v1/corporate-actions"
+# Request filters use these names; responses group records under their plural forms.
+ACTION_TYPES = frozenset({
+    "cash_dividend", "capital_gains_distribution", "stock_dividend", "forward_split",
+    "reverse_split", "unit_split", "spin_off", "cash_merger", "stock_merger",
+    "stock_and_cash_merger", "redemption", "name_change", "worthless_removal",
+    "rights_distribution", "partial_call", "reorganization",
+})
+
+
+def _action_type(response_key: str) -> str:
+    singular = response_key.removesuffix("s")
+    return singular if singular in ACTION_TYPES else response_key
 
 
 def _first(record: dict[str, Any], *names: str) -> Any:
@@ -103,8 +115,8 @@ def normalize_alpaca_corporate_actions(payload: dict[str, Any]) -> pl.DataFrame:
     if not isinstance(actions, dict):
         raise ValueError("Alpaca response must contain corporate_actions")
     rows = [
-        _normalize(action_type, record)
-        for action_type, records in actions.items()
+        _normalize(_action_type(response_key), record)
+        for response_key, records in actions.items()
         for record in records or []
     ]
     frame = pl.DataFrame(

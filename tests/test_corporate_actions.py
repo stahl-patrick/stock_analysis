@@ -39,16 +39,16 @@ class _Response:
 
 _PAYLOAD = {
     "corporate_actions": {
-        "cash_dividend": [{
+        "cash_dividends": [{
             "id": "d1", "symbol": "AAA", "cusip": "C1", "rate": 0.5, "special": False,
             "foreign": False, "process_date": "2024-01-05", "ex_date": "2024-01-06",
             "payable_date": "2024-01-20",
         }],
-        "stock_dividend": [{
+        "stock_dividends": [{
             "id": "s1", "symbol": "AAA", "cusip": "C1", "rate": 0.1,
             "process_date": "2024-02-01", "ex_date": "2024-02-01",
         }],
-        "stock_and_cash_merger": [{
+        "stock_and_cash_mergers": [{
             "id": "m1", "acquiree_symbol": "BBB", "acquiree_cusip": "C2", "acquiree_rate": 1,
             "acquirer_symbol": "CCC", "acquirer_cusip": "C3", "acquirer_rate": 0.5,
             "cash_rate": 4.0, "process_date": "2024-03-04", "effective_date": "2024-03-01",
@@ -62,6 +62,8 @@ def test_normalize_maps_each_action_type_to_one_schema() -> None:
     actions = normalize_alpaca_corporate_actions(_PAYLOAD)
     assert actions.schema == pl.Schema(CORPORATE_ACTION_SCHEMA)
     rows = {row["action_id"]: row for row in actions.to_dicts()}
+    # Responses group records under plural keys; types are stored under the request names.
+    assert sorted(actions["action_type"]) == ["cash_dividend", "stock_and_cash_merger", "stock_dividend"]
     assert rows["d1"]["cash_rate"] == 0.5 and rows["d1"]["ex_date"] == date(2024, 1, 6)
     assert (rows["s1"]["old_rate"], rows["s1"]["new_rate"]) == (1.0, 1.1)
     merger = rows["m1"]
@@ -154,6 +156,9 @@ def test_listing_history_values_delistings_and_flags_unexplained_gaps() -> None:
         {"action_id": "3", "action_type": "stock_merger", "symbol": "NOPX", "new_symbol": "UNPRICED", "effective_date": date(2024, 3, 1), "old_rate": 1.0, "new_rate": 2.0},
         {"action_id": "4", "action_type": "worthless_removal", "symbol": "BUST", "process_date": date(2024, 2, 1)},
         {"action_id": "5", "action_type": "cash_merger", "symbol": "OLD", "effective_date": date(2023, 6, 1), "cash_rate": 3.0},
+        # Cash-or-stock election recorded as two legs (as Alpaca does for VMW -> AVGO).
+        {"action_id": "6", "action_type": "stock_merger", "symbol": "ELECT", "new_symbol": "ACQ", "effective_date": date(2024, 2, 20), "old_rate": 1.0, "new_rate": 0.25},
+        {"action_id": "7", "action_type": "cash_merger", "symbol": "ELECT", "effective_date": date(2024, 2, 25), "cash_rate": 14.0},
     ])
     rows = {row["ticker"]: row for row in build_listing_history(prices, actions).to_dicts()}
 
@@ -166,3 +171,6 @@ def test_listing_history_values_delistings_and_flags_unexplained_gaps() -> None:
     assert rows["OLD"]["status"] == "delisted" and rows["OLD"]["first_trade_date"] is None
     assert rows["ACQ"]["status"] == "active"
     assert rows["GONE"]["status"] == "stopped_trading"
+    assert rows["ELECT"]["consideration_ambiguous"] is True
+    assert rows["ELECT"]["status"] == "delisted" and rows["ELECT"]["delisting_value"] is None
+    assert rows["CASH"]["consideration_ambiguous"] is False
