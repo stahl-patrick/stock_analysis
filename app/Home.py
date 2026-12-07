@@ -34,8 +34,7 @@ else:
     if status.get("status") == "failed":
         st.error(f"The last refresh failed: {status.get('error', 'unknown error')}")
 
-available = {name: _data.load_table(name) is not None for name in _data.TABLES}
-missing = [name for name, present in available.items() if not present]
+missing = [name for name in _data.TABLES if not _data.table_exists(name)]
 st.caption(f"Data directory: `{_data.DATA_DIR}`")
 if missing:
     st.warning("Missing tables: " + ", ".join(missing))

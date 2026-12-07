@@ -46,6 +46,10 @@ def _read_parquet(path: str, modified: float) -> pl.DataFrame:
     return pl.read_parquet(path)
 
 
+def table_exists(name: str) -> bool:
+    return (DATA_DIR / TABLES[name]).exists()
+
+
 def load_table(name: str) -> pl.DataFrame | None:
     """Return a modelled table, or None when it has not been produced yet."""
     path = DATA_DIR / TABLES[name]
