@@ -25,8 +25,8 @@ report = validate_backtest_inputs(
     paths=paths,
     as_of_date=date(2026, 9, 13),
     benchmark_ticker="IVV",
-    selected_source="stooq",
-    selected_adjustment="unknown",
+    selected_source="alpaca_sip",
+    selected_adjustment="all",
     requested_start=None,
     requested_end=None,
 )
@@ -37,24 +37,11 @@ explicit bounds must satisfy `requested_start <= requested_end <= as_of_date`.
 The function returns the report; its caller owns persistence and enforcement of
 `report["core_blocked"]`. There is no separate public write helper or automatic simulation.
 
-For the approved run-only exclusions, load the frozen input paths instead:
-
-```python
-import json
-
-run = modelled / "backtest/runs/20260913-exclude-affected-symbols"
-manifest = json.loads((run / "manifest.json").read_text())
-paths = {name: Path(path) for name, path in manifest["input_paths"].items()}
-report = validate_backtest_inputs(paths=paths, as_of_date=date(2026, 9, 13))
-assert not report["core_blocked"], report["checks"]
-```
-
-This run omits the 49 source-anomaly symbols and the separately approved orphaned
-secondary tickers DDT/TWOD. Its report is `validation.json` in the run directory;
-the original canonical report is preserved. See [market-data.md](market-data.md)
-for the frozen universe and selection-bias caveat. Core integrity does not certify
-economic, tax, total-return, or point-in-time scenarios. Subsequent analysis must use
-these same inputs and must not reuse market/watchlist outputs built from canonical prices.
+The defaults select Alpaca SIP split- and dividend-adjusted prices (`alpaca_sip`/`all`);
+pass `selected_source="stooq", selected_adjustment="unknown"` to check ad-hoc Stooq history.
+Core integrity does not certify economic, tax, total-return, or point-in-time scenarios.
+The Stooq-based run `data/modelled/backtest/runs/20260913-exclude-affected-symbols/` and
+its `validation.json` are retired (see [market-data.md](market-data.md#documented-analytical-exclusions)).
 
 The CLI uses exactly the five named files above, not directory globs or a union with
 per-submission outputs. From the project root, with local `src` on the import path:

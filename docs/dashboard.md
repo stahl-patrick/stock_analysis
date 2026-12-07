@@ -48,7 +48,10 @@ which does not run JavaScript. All data-derived text is HTML-escaped.
 - Quarters reported before the company tagged XBRL or went public carry the date of a later
   report. Historical market cap / FCF yield are aligned to the filing date, so the company page
   plots only quarters filed within 120 days of period end.
-- Watchlist percentiles are computed among companies that passed the market filters. With prices
-  only for the watchlist universe (Alpaca IEX), peer groups are small; the page warns about this.
+- Watchlist percentiles are computed among companies that passed the market filters. Prices are
+  Alpaca SIP daily bars for the primary ticker of every company with fundamentals; OTC-only
+  companies have none and are not ranked. The page warns when a sector has fewer than 10 peers.
+- The company page charts the split/dividend-adjusted (`all`) close of the primary series from a
+  single source; SIP history begins in 2016.
 - Financial companies have several red-flag checks disabled by design; the company page lists
   them rather than implying "no flags".

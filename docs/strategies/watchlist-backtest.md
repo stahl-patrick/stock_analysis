@@ -13,7 +13,8 @@ remaining missing inputs. QVM additionally requires FCF yield and momentum.
 
 ## Methodology
 
-- Calendar-quarter rebalances from 2010 onward.
+- Calendar-quarter rebalances from 2017-03-31, the first quarter end with 12-1 momentum on
+  Alpaca SIP history (which begins in 2016).
 - Latest feature row per CIK with `filing_date <= rebalance_date`, no more than 180 days stale.
 - Latest company close no more than 7 calendar days before rebalance.
 - Market cap and FCF yield recomputed from that rebalance close and latest known share count.
@@ -21,20 +22,23 @@ remaining missing inputs. QVM additionally requires FCF yield and momentum.
 - Forward price returns at 3, 6, and 12 months use the last close within 7 calendar days before
   each target date. Missing/stale exits remain null and contribute to missing-return diagnostics.
 - Prices come from canonical `daily_prices.parquet`, explicitly selected by source and adjustment
-  before applying the strict primary-company filter. Legacy `stooq`/`unknown` is the notebook
-  default, marked LIMITED retrospective research, never verified raw pricing.
+  before applying the strict primary-company filter. The notebook selects Alpaca SIP
+  split- and dividend-adjusted closes (`alpaca_sip`/`all`), marked LIMITED retrospective
+  research.
 - Benchmarks: equal-weight eligible universe and ticker `IVV` price return on the same selected
   source/basis. Other providers, secondary stocks, and adjusted/raw variants cannot fill gaps.
 - Primary variant applies the Track B forensic veto; an unvetoed variant is diagnostic. A
   QVM-plus-MA200 diagnostic is reported separately. MA200 is not part of either score.
-- Fixed subperiods: 2010-2014, 2015-2019, 2020-2021, and 2022-present.
+- Fixed subperiods: 2010-2014, 2015-2019, 2020-2021, and 2022-present. From the 2017 start,
+  2010-2014 has no rows and 2015-2019 covers 2017-2019.
 - Only the non-overlapping quarterly 3-month top-100 series is compounded for CAGR, volatility,
   Sharpe at a zero risk-free rate, and max drawdown.
 
-The development window ends 2016-12-31. The holdout starts 2017-01-01 and ends at the latest
-rebalance with a complete 12-month horizon. The notebook records the git revision and Stooq
-acquisition timestamp. Changing an input or weight after inspecting holdout results makes that
-holdout in-sample.
+The development window is 2017–2021. The holdout starts 2022-01-01 and ends at the latest
+rebalance with a complete 12-month horizon. This split was set when the notebook moved from
+Stooq to Alpaca SIP and has **not yet been reviewed by the user**. The notebook records the git
+revision and the modification time of `daily_prices.parquet` as the data acquisition time.
+Changing an input or weight after inspecting holdout results makes that holdout in-sample.
 
 ## Outputs
 
@@ -47,7 +51,7 @@ holdout in-sample.
 | `evaluation.parquet` | Full-period and fixed-subperiod aggregates, paired QVM-minus-Quality comparisons, and non-overlapping 3-month portfolio statistics. |
 
 Generated numerical results are intentionally not checked into documentation. They depend on the
-operator-supplied latest Stooq archive and are produced locally by the notebook; the three parquet
+local price history at run time and are produced locally by the notebook; the three parquet
 tables are the authoritative run output.
 
 `add_forward_returns(strategy_scores, daily_prices, *, source, adjustment,
@@ -66,6 +70,8 @@ Every output row is labelled:
 - `survivorship_controlled=false`
 - `restatement_controlled=false`
 
-The latest Stooq archive can revise adjusted history; dividends and delisting returns are absent;
-the company universe is not reconstructed historically; and the SEC bulk panel can contain later
-restatements. Results are comparative research only, not an investable performance claim.
+Alpaca rewrites adjusted history after splits and dividends, and the refresh replaces it; the
+adjusted closes reflect dividends but are not validated as total returns, and delisting returns
+are absent; the company universe is not
+reconstructed historically (only current companies with fundamentals are priced); and the SEC
+bulk panel can contain later restatements. Results are comparative research only, not an investable performance claim.

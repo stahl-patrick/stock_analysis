@@ -1,11 +1,19 @@
 # Monthly USD portfolio backtest protocol
 
-Status: design, not implemented or executed. Protocol version: `usd-monthly-v1-draft`.
-This specification does not change the implemented quarterly Quality/QVM definitions in
-[watchlist-backtest.md](../strategies/watchlist-backtest.md). Strategy research and dependency
-verification must precede freezing the new strategy definitions and running comparisons.
+> **Status: retired — needs a re-spec on Alpaca SIP.** This protocol and its run inputs
+> (`data/modelled/backtest/runs/20260913-exclude-affected-symbols/`) were built on Stooq
+> prices (`stooq`/`unknown`, the 51-symbol exclusion run, development period through 2016).
+> Alpaca SIP is now the price source and its history starts in 2016, so the user retired
+> this version. It is not the current plan; do not implement it as written. The text below
+> is kept as input for a new specification.
 
-## Approved scope and inputs
+Status before retirement: design, not implemented or executed. Protocol version:
+`usd-monthly-v1-draft`. This specification does not change the implemented quarterly
+Quality/QVM definitions in [watchlist-backtest.md](../strategies/watchlist-backtest.md).
+Strategy research and dependency verification must precede freezing the new strategy
+definitions and running comparisons.
+
+## Scope and inputs (as approved for the retired version)
 
 - External contributions: USD 1,000 each month. All cash, trades and reporting are USD;
   no currency simulation, FX costs, FX returns or EUR reporting.

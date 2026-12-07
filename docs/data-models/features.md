@@ -99,10 +99,11 @@ The bulk `basics` (`data/modelled/basics/bulk_company_basics.parquet`) has the s
 as per-submission `basics` (one row per company/quarter instead of per submission), and feeds
 the same `add_all_features` → `split_feature_tables`.
 
-The Stooq flow writes `close`, `market_cap`, `fcf_yield`, liquidity, MA200, and momentum to the
-separate `market_features` fact described in [market-data.md](market-data.md). Join it to
-`quality_features` on `(cik, period_end)`. These values are retrospective because only the latest
-adjusted Stooq archive is retained.
+The market-model refresh writes `close`, `market_cap`, `fcf_yield`, liquidity, MA200, and
+momentum to the separate `market_features` fact described in [market-data.md](market-data.md).
+Join it to `quality_features` on `(cik, period_end)`. These values are retrospective: prices
+come from today's company universe, and adjusted history is replaced when the provider
+rebases it.
 
 ## Tests
 

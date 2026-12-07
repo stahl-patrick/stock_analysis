@@ -72,9 +72,9 @@ human inspection, not a trade signal.
 | Constraint | Impact |
 |---|---|
 | **Non-GAAP margin is not in XBRL** | Lives as unstructured text in 8-K press-release exhibits. Any XBRL Rule of 40 will diverge from headline figures. FCF margin used instead |
-| **Market data is latest-only Stooq history** | Market cap and FCF Yield are available, but retrospective adjusted history is not point-in-time safe and excludes dividend total return |
-| **Price data ~1 week lag** | Sufficient for current MA200 and 12-1 price momentum. Insufficient for filing-triggered fast-track signals — EAR is unmeasurable, PEAD partially dissipates |
-| **Incomplete delisted coverage** | Stooq is not a survivorship-free source; distress backtests remain invalid until delisting returns and historical universe membership are added |
+| **Market data covers today's universe from 2016** | Alpaca SIP prices for current companies with fundamentals; market cap and FCF Yield are available, but history is not point-in-time safe, adjusted history is rewritten by the provider, and pre-2016 Stooq history is ad hoc with unknown adjustment |
+| **Daily end-of-day prices** | Sufficient for current MA200 and 12-1 price momentum. No intraday or filing-acceptance-time alignment, so filing-triggered fast-track signals (EAR, PEAD) are not measured |
+| **Incomplete delisted coverage** | The price universe is today's companies, not survivorship-free; distress backtests remain invalid until delisted securities and historical universe membership are priced |
 | **XBRL history starts 2009** | Single-and-a-bit regime cycle. Constrains regime-conditioned backtesting and amplifies multiple-testing risk |
 | **13F reporting lag** | 45 days. Long-holding-period managers only; excludes anything with faster turnover |
 

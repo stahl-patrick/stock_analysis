@@ -3,12 +3,14 @@
 Not implemented. Split into event-based signals that are consciously deferred, discussed-but-
 unspecced forward items, and non-pipeline open questions.
 
-## Monthly portfolio backtest: approved assumptions
+## Monthly portfolio backtest: retired, needs a re-spec
 
-The monthly cash-flow simulator is not implemented. These assumptions apply to its
-planned protocol, not the existing quarterly Quality/QVM diagnostic backtest.
-The detailed [monthly backtest protocol](monthly-backtest-protocol.md) specifies execution,
-the bounded comparison matrix, reporting limitations and acceptance fixtures.
+**Retired.** The [monthly backtest protocol](monthly-backtest-protocol.md) and its run
+inputs were built on Stooq prices. Now that Alpaca SIP is the price source, the user has
+retired them; a new monthly backtest needs a re-specification on Alpaca SIP before any
+implementation. The monthly cash-flow simulator is not implemented. The assumptions below
+were approved for the retired protocol and are kept as input for that re-spec, not as
+the current plan; they do not apply to the existing quarterly Quality/QVM diagnostic backtest.
 
 - On 2026-09-13, the user replaced the EUR 1,000 monthly contribution with **USD 1,000
 	per month** for purchases. Portfolio cash, purchases, valuations, and reported returns
@@ -21,9 +23,10 @@ the bounded comparison matrix, reporting limitations and acceptance fixtures.
 - Currency simplification does not validate dividend/adjustment treatment, Finnish account
 	taxation, or point-in-time inputs. Existing limitations remain; do not label USD results
 	as EUR after-tax performance or relax the corresponding validation scenario.
-- Use the approved filtered run's input manifest at
-	`data/modelled/backtest/runs/20260913-exclude-affected-symbols/manifest.json`.
-	The 49 affected symbols and approved DDT/TWOD dependency exclusions remain in force.
+- The retired protocol used the Stooq-based run inputs at
+	`data/modelled/backtest/runs/20260913-exclude-affected-symbols/manifest.json`, which
+	excluded 49 anomalous symbols and DDT/TWOD. These are obsolete; a re-spec must define
+	its inputs and any exclusions on Alpaca SIP.
 
 ## Deferred event/filing-based signals
 

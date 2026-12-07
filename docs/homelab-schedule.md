@@ -30,7 +30,7 @@ writes multiple files is not an atomic transaction across those files.
 # Daily (Tue–Sat ~07:00 EET): companyfacts.zip + fundamentals + watchlist + ownership + 8-K/NT events
 .venv/bin/python scripts/run_schedule.py daily
 
-# Daily with Alpaca incremental IEX bars for provisional watchlist tickers, then corporate
+# Daily with incremental Alpaca SIP bars for all companies with fundamentals, then corporate
 # actions, total returns and listing history (scripts/refresh_corporate_actions.py)
 .venv/bin/python scripts/run_schedule.py daily --alpaca
 
@@ -46,33 +46,33 @@ so overlapping runs exit cleanly instead of colliding, and writes a structured s
 `data/modelled/run_status.json` (status, per-step durations, watchlist additions/removals, and
 recent forensic filing events).
 
-Market-model refresh uses the latest validated local SIP snapshot when present, preserving
-older Stooq history. **It does not refresh SIP from Alpaca.** The `--alpaca` option fetches
-IEX for the provisional watchlist only; those bars are not the SIP source used by the
-preferred model. To rebuild the market models and watchlist from local data without SEC
-ownership/event requests:
+With `--alpaca`, the watchlist step fetches Alpaca SIP daily bars for the primary ticker of
+every company with fundamentals (plus the benchmark `IVV`), then rebuilds the market models;
+the `corporate_actions` step follows. Without it, the watchlist step rebuilds the market
+models from the existing `daily_prices.parquet` when that file exists (`--refresh-market`
+forces, `--skip-market` skips this). See [data-models/market-data.md](data-models/market-data.md)
+for the universe and fetch rules. The same refresh without SEC ownership/event requests:
 
 ```bash
+# Fetch SIP bars, then rebuild market models and the watchlist
+.venv/bin/python scripts/refresh_watchlist.py --alpaca --skip-ownership --skip-events
+
+# Rebuild market models and the watchlist from existing prices only
 .venv/bin/python scripts/refresh_watchlist.py --refresh-market --skip-ownership --skip-events
 ```
 
-The latest reference date and per-company relative-staleness flag do not establish that
-the whole SIP snapshot is current.
+Fetching is incremental per ticker with a one-day overlap; a ticker whose adjusted history
+Alpaca has rebased is refetched in full. Tickers without stored history start on
+2016-01-01, where Alpaca's SIP history begins, or at `--price-start`; on an empty data root
+the first run fetches the whole history. Requests are paced to
+`--alpaca-requests-per-minute` (default 180) in addition to bounded HTTP 429 retries.
+Tickers are processed in groups of 300; a measured full-history run peaked at 1.9 GiB.
+OTC-only companies have no prices. The latest reference date and per-company
+relative-staleness flag do not establish that the whole price table is current.
 
-**Fresh data root without Stooq or SIP history:** the default `preferred` market path requires
-classified primary Stooq series and fails without them. Select the Alpaca IEX series
-explicitly instead; the first run backfills from 2020-01-01 for the current watchlist tickers:
-
-```bash
-.venv/bin/python scripts/refresh_watchlist.py --alpaca --source alpaca_iex --adjustment all --skip-ownership --skip-events
-```
-
-Requests are paced to `--alpaca-requests-per-minute` (default 180) in addition to bounded
-HTTP 429 retries. Only watchlist tickers are fetched, so QVM's value/momentum inputs exist
-only for names that were already on a watchlist: the market universe is partial and grows
-as the watchlist changes. IEX is a single exchange: its volume understates consolidated
-volume, so the watchlist's median-dollar-volume floor is too strict on this source, and its
-history starts in July 2020. OTC tickers return no IEX bars.
+**Pre-2016 history (ad hoc, not scheduled):** download Stooq's `d_us_txt.zip` manually into
+`data/raw/stooq/` and run `scripts/backfill_stooq_history.py` (see the table below). It needs
+about 4 GiB of memory. Market models use this history only before a company's first SIP bar.
 
 ### Individual step scripts
 
@@ -80,8 +80,9 @@ history starts in July 2020. OTC tickers return no IEX bars.
 |---|---|---|
 | [../scripts/refresh_companies.py](../scripts/refresh_companies.py) | Rebuild `companies.parquet` from local SEC submissions. | `--download` (pulls bulk `submissions.zip`) |
 | [../scripts/refresh_fundamentals.py](../scripts/refresh_fundamentals.py) | Extract bulk `basics`, `quality_features`, and `red_flags` from `companyfacts/`. | `--download` (pulls `companyfacts.zip` + reference only), `--cik 0000789019` (repeatable per-CIK refresh), `--workers 4` |
-| [../scripts/refresh_watchlist.py](../scripts/refresh_watchlist.py) | Publish `watchlist.parquet`, optional market snapshot refresh, Form 4 / 13D / 13G ownership, and `NT 10-K/Q` + `8-K` (`4.01`, `4.02`, `5.02`, `2.02`) events. | `--refresh-market`, `--alpaca`, `--skip-ownership`, `--skip-events`, `--top-n 100`, `--ownership-top-n 25` |
-| [../scripts/refresh_corporate_actions.py](../scripts/refresh_corporate_actions.py) | Fetch Alpaca corporate actions (holder actions for priced tickers, delistings and renames market-wide) and rebuild `total_return` and `listing_history` ([data model](data-models/corporate-actions.md)). Needs Alpaca keys. | `--source alpaca_iex`, `--start`, `--end`, `--requests-per-minute 180` |
+| [../scripts/refresh_watchlist.py](../scripts/refresh_watchlist.py) | Optionally fetch Alpaca SIP prices (`--alpaca`, needs Alpaca keys) and rebuild market models, then publish `watchlist.parquet`, Form 4 / 13D / 13G ownership, and `NT 10-K/Q` + `8-K` (`4.01`, `4.02`, `5.02`, `2.02`) events. | `--alpaca`, `--refresh-market`, `--price-start 2016-01-01`, `--alpaca-requests-per-minute 180`, `--skip-ownership`, `--skip-events`, `--top-n 100`, `--ownership-top-n 25` |
+| [../scripts/refresh_corporate_actions.py](../scripts/refresh_corporate_actions.py) | Fetch Alpaca corporate actions (holder actions for priced tickers, delistings and renames market-wide) and rebuild `total_return` and `listing_history` ([data model](data-models/corporate-actions.md)). Needs Alpaca keys. | `--source alpaca_sip`, `--start`, `--end`, `--requests-per-minute 180` |
+| [../scripts/backfill_stooq_history.py](../scripts/backfill_stooq_history.py) | Ad hoc: add pre-2016 history from a manually downloaded Stooq archive to `daily_prices.parquet` as `stooq`/`unknown`, replacing earlier Stooq rows ([data model](data-models/market-data.md#stooq-history-ad-hoc)). Needs about 4 GiB of memory; no network access. | `--archive data/raw/stooq/d_us_txt.zip`, `--start 2007-01-01`, `--end 2015-12-31` |
 
 ## 3. Recommended Home-Lab Schedule
 

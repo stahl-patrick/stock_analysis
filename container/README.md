@@ -42,7 +42,7 @@ arguments; the default command is `scripts/run_schedule.py daily`. Examples:
 
 ```text
 scripts/run_schedule.py weekly --skip-market --workers 2
-scripts/refresh_watchlist.py --alpaca --source alpaca_iex --adjustment all --skip-ownership --skip-events
+scripts/refresh_watchlist.py --alpaca --skip-ownership --skip-events
 ```
 
 Use a read-only root filesystem with a small `/tmp` tmpfs (the scheduler's lock file), drop

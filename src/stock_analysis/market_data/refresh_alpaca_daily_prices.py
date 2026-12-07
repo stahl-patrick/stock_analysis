@@ -35,8 +35,8 @@ def refresh_alpaca_daily_prices(
     Tickers are processed in groups of `chunk_size` (fetch, annotate, rolling features,
     write a part file) so memory stays bounded; features are per series, so grouping
     does not change them. Rows from other sources (e.g. ad-hoc Stooq history) are kept,
-    as are SIP rows of tickers no longer in the universe (not updated). IEX rows are
-    dropped. The file is replaced only after every group succeeds.
+    as are SIP rows of tickers no longer in the universe (not updated, and no longer a
+    primary series). IEX rows are dropped. The file is replaced only after every group succeeds.
     """
     if chunk_size < 1 or requests_per_minute < 1:
         raise ValueError("chunk_size and requests_per_minute must be positive")
@@ -92,9 +92,22 @@ def refresh_alpaca_daily_prices(
 
         frames = [pl.scan_parquet(parts)] if parts else []
         if existing is not None:
-            frames.insert(0, existing.filter(
+            retained = existing.filter(
                 ~pl.col("source").is_in(_REPLACED_SOURCES)
                 & ~((pl.col("source") == SOURCE) & pl.col("ticker").is_in(tickers))
+            )
+            # A ticker that left the universe (e.g. after a ticker change) keeps its history
+            # but is no longer its company's primary series.
+            left = pl.col("source") == SOURCE
+            columns = set(retained.collect_schema().names())
+            primary = pl.col("is_primary_series") if "is_primary_series" in columns else pl.lit(None, dtype=pl.Boolean)
+            reason = (
+                pl.col("primary_selection_reason") if "primary_selection_reason" in columns
+                else pl.lit(None, dtype=pl.String)
+            )
+            frames.insert(0, retained.with_columns(
+                pl.when(left).then(False).otherwise(primary).alias("is_primary_series"),
+                pl.when(left).then(None).otherwise(reason).alias("primary_selection_reason"),
             ))
         staged = stage / "daily_prices.parquet"
         pl.concat(frames, how="diagonal_relaxed").sink_parquet(staged, engine="streaming")

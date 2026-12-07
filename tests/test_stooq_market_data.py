@@ -533,3 +533,19 @@ def test_build_latest_market_snapshot_uses_current_price_and_latest_reported_sha
     assert result["market_cap"].to_list() == [2000.0]
     assert result["market_cap_shares_date"].to_list() == [date(2024, 3, 31)]
     assert result["fcf_yield"].to_list() == [0.25]
+
+
+def test_align_market_features_leaves_filings_without_a_recent_price_empty() -> None:
+    fundamentals = pl.DataFrame({
+        "cik": ["0000000001"] * 2,
+        "period_end": [date(2015, 9, 30), date(2016, 9, 30)],
+        "filing_date": [date(2015, 11, 2), date(2016, 11, 2)],
+        "common_shares_outstanding": [100.0, 100.0],
+    })
+    market = pl.DataFrame({
+        "cik": ["0000000001"], "trade_date": [date(2015, 10, 30)], "close": [10.0],
+        "median_dollar_volume_63d": [1.0], "moving_average_200d": [1.0],
+        "above_moving_average_200d": [True], "momentum_12_1_price_return": [0.1],
+    })
+    aligned = align_market_features_to_fundamentals(fundamentals, market, maximum_price_age_days=10).sort("period_end")
+    assert aligned["market_cap"].to_list() == [1000.0, None]

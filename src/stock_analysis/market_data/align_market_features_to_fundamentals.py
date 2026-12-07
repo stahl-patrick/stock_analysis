@@ -8,8 +8,13 @@ def align_market_features_to_fundamentals(
     daily_market_features: pl.DataFrame,
     *,
     allow_mixed_series: bool = False,
+    maximum_price_age_days: int | None = None,
 ) -> pl.DataFrame:
-    """As-of join market features to filing rows and calculate market cap/FCF yield."""
+    """As-of join market features to filing rows and calculate market cap/FCF yield.
+
+    With `maximum_price_age_days`, a filing whose latest price on or before its filing date
+    is older than that gets no market values rather than a stale price.
+    """
     fundamental_required = {
         "cik",
         "filing_date",
@@ -60,6 +65,7 @@ def align_market_features_to_fundamentals(
         right_on="trade_date",
         by="cik",
         strategy="backward",
+        tolerance=f"{maximum_price_age_days}d" if maximum_price_age_days is not None else None,
         check_sortedness=False,
     )
 

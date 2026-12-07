@@ -1,78 +1,140 @@
 # Market data
 
 Daily OHLCV supports market screening and **LIMITED retrospective price research**.
-Stooq adjustment semantics are not verified: the adapter records `unknown`, not raw or
-split-adjusted. The latest archive and current company dimension are **not point-in-time
-safe**, and there is no survivorship-free, total-return, or as-known-at-the-time claim.
+The regular source is Alpaca's **SIP** feed (consolidated volume from all US exchanges) for
+the primary ticker of every company with fundamentals, from 2016. Optional Stooq history
+before 2016 can be added ad hoc; its adjustment semantics are not verified and it is
+recorded as `unknown`. The universe is today's company dimension: the data are **not
+point-in-time safe** or survivorship-free. Total returns from raw closes and corporate
+actions are a separate model ([corporate-actions.md](corporate-actions.md)).
 
 ## Acquisition
 
-The refresh notebook supports two acquisition paths:
+### Alpaca SIP (regular)
 
-- Stooq is a manually acquired local bulk archive. It is the default analytical source for
-  legacy local history, explicitly selected as `stooq` / `unknown`.
-- Alpaca acquisition is optional and **disabled by default**. The notebook exposes tickers,
-  initial start, completed end date, feed, timeout, retries, and raw/all requests. The default
-  `iex` feed is single-exchange, not consolidated volume, and uses source `alpaca_iex`.
-  A different feed must use a distinct source label; feeds must not be mixed under one identity.
-- The separately downloaded SIP snapshot is under `data/raw/alpaca_sip/<snapshot>/`, with
-  raw and all-adjusted parquet batches and `validation.json`. The preferred model uses
-  the latest validated snapshot by its end date. Refreshing models does **not** download
-  newer SIP observations; the optional `--alpaca` script flag fetches IEX, not SIP.
+`scripts/refresh_watchlist.py --alpaca` (also `run_schedule.py --alpaca`) builds the price
+universe, fetches SIP bars into the canonical table and rebuilds the market models. It
+requires `ALPACA_API_KEY_ID` and `ALPACA_API_SECRET_KEY`.
 
-The Stooq source archive is `d_us_txt.zip` from Stooq's historical-data page, downloaded
-manually (Stooq requires interactive browser verification) into `data/raw/stooq/`. That path is
-latest-only, local, and gitignored.
+`build_alpaca_price_universe(companies, ciks)` returns one Alpaca symbol per company:
+
+- the company's first SEC ticker, for CIKs present in bulk `basics` (companies with
+  fundamentals);
+- converted from SEC's share-class form `BRK-B` to Alpaca's `BRK.B`;
+- skipped when that listing's exchange is `OTC`, which SIP does not cover;
+- symbols claimed by two companies are dropped, as they cannot be attributed;
+- plus the benchmark ETF `IVV` (no CIK, not a primary series).
+
+`fetch_alpaca_daily_bars(...)` calls the multi-symbol bars endpoint (`feed=sip`, daily
+timeframe, `adjustment` `raw` or `all`) in batches of 100 symbols and reads all pages. The
+end date must be a completed America/New_York day; the scripts use yesterday. A symbol
+Alpaca rejects (HTTP 400/422) fails its whole batch, so the batch is split until the symbol
+is isolated and skipped with a warning; a symbol without bars returns none. HTTP 429 is
+retried a bounded number of times (each delay at most 30 seconds). Requests are also paced
+proactively with `min_request_interval`, shared across calls in one process; the scripts set
+it from `--alpaca-requests-per-minute` (default 180; Alpaca's Basic plan allows 200
+historical calls per minute). Credentials are never logged. Feeds are never substituted:
+SIP rows use source `alpaca_sip`, with adjustment `raw` (unadjusted) or `all` (split- and
+dividend-adjusted).
+
+`backfill_alpaca_daily_bars(...)` is incremental per ticker, source and basis: each ticker
+is fetched from its own latest stored bar (a one-day overlap), and tickers sharing a start
+date are fetched together. Tickers without history start at `start_date`: 2016-01-01, the
+start of Alpaca's SIP history, unless `--price-start` sets another date. Alpaca rewrites
+adjusted history after each split or dividend, so when an `all` overlap-day close differs
+from the stored one, that ticker's adjusted history is refetched from its first stored date
+and replaced, keeping one adjustment basis. Raw bars are not refetched. Internal gaps are not
+repaired. Incoming rows win on the exact observation key.
+
+`refresh_alpaca_daily_prices(daily_prices_path, universe, start_date=..., end_date=...)`
+processes the universe in groups of 300 tickers: fetch raw and `all` bars, annotate them from
+the universe (`cik`, `company_ticker`, `instrument_type`, `mapping_status`,
+`is_primary_series`, `primary_selection_reason`), compute rolling features and write a part
+file. In a measured test a single pass over the full history (~19 million rows) peaked at
+5.4 GiB of memory versus 1.9 GiB in groups, with identical results; features are computed
+per series, so grouping does not change them. The refresh keeps rows of other sources
+(ad-hoc Stooq) and SIP rows of tickers no longer in the universe (no longer updated, and
+marked `is_primary_series = false`), and drops rows of the retired provisional `alpaca_iex` source. `daily_prices.parquet` is replaced
+only after every group succeeds. The returned summary lists rows, tickers and date range per
+basis, and universe tickers without bars.
+
+### Stooq history (ad hoc)
+
+`scripts/backfill_stooq_history.py` adds history from before Alpaca's SIP coverage. It is
+not part of the schedule. Download `d_us_txt.zip` manually from Stooq's historical-data page
+(Stooq requires interactive browser verification) to `data/raw/stooq/d_us_txt.zip`
+(gitignored), or pass `--archive`:
+
+```bash
+.venv/bin/python scripts/backfill_stooq_history.py --archive data/raw/stooq/d_us_txt.zip
+```
+
+`extract_stooq_daily_prices(archive, output, start_date=..., end_date=...)` reads the US
+daily members of the archive, converting each member to typed columns as it is read and
+keeping only the date window (default 2007-01-01 to 2015-12-31, `--start`/`--end`). Rows are
+then limited to the SEC tickers of companies with fundamentals plus `IVV` before mapping;
+this gives the same result as mapping the whole archive with far less memory (measured peak
+3.6 GiB versus 9.3 GiB unfiltered). `build_daily_prices` maps them through the Stooq security
+bridge, and the script keeps the primary stock series of companies with fundamentals plus
+`IVV`, computes rolling features and stores them as source `stooq`, adjustment `unknown`,
+replacing all earlier Stooq rows in `daily_prices.parquet`. On the 2026-09-04 archive this
+produced 2,410,294 rows for 1,304 companies. Market models use these rows only before a
+company's first SIP bar.
 
 ## Canonical daily prices
 
-The refresh notebook publishes `data/modelled/market_data/daily_prices.parquet`: one daily
-table containing source observations, mapping metadata, and rolling features. Identity is
+`data/modelled/market_data/daily_prices.parquet` is one daily table containing source
+observations, mapping metadata, and rolling features. Identity is
 **`(ticker, trade_date, source, adjustment)`**, not company/date or ticker/date alone.
 Raw, adjusted, and different-provider observations coexist without overwriting one another.
-Existing local parquet files are not automatically migrated by a code change; legacy files
-without `adjustment` are rejected by the refresh notebook until explicitly migrated.
+Existing local parquet files are not automatically migrated by a code change; see
+[market-data-migration.md](market-data-migration.md) for the one-off legacy migration.
 
 | Attribute | Description |
 |---|---|
-| `ticker` | Uppercase security ticker symbol (e.g. `AAPL`, `GOOGL`, `SPY`). |
+| `ticker` | Uppercase security ticker symbol in the provider's form (e.g. `AAPL`, `BRK.B`, `IVV`). |
 | `trade_date` | Native `pl.Date` / Parquet date, displayed as `YYYY-MM-DD`. |
 | `open`, `high`, `low`, `close` | Daily OHLC values from the source provider. |
 | `volume` | Daily share volume. |
-| `source` | Provider/series origin, e.g. `stooq`, `alpaca`, or feed-specific `alpaca_iex`. |
-| `adjustment` | Exact basis: `raw`, `all`, `unknown`; explicit `split`, `dividend`, and `spin-off` labels are also retained. Alpaca helper requests raw/all. |
+| `source` | Provider/series origin: `alpaca_sip` (regular) or `stooq` (ad-hoc history). |
+| `adjustment` | Exact basis: `raw`, `all`, `unknown`; explicit `split`, `dividend`, and `spin-off` labels are also accepted. SIP rows are `raw` or `all`; Stooq rows are `unknown`. |
 | `is_adjusted` | Nullable bool: false for raw, true for a known adjusted basis, null for unknown. |
-| `instrument_type` | `STOCK`, `ETF`, or `UNKNOWN` when classification evidence is absent. Never inferred from CIK alone. |
+| `instrument_type` | `STOCK`, `ETF`, or `UNKNOWN` when classification evidence is absent. SIP rows take it from the price universe; Stooq rows from the archive. Never inferred from CIK alone. |
 | `cik` | Optional 10-digit SEC CIK mapped to this ticker (`null` for ETFs or unmapped securities). |
 | `is_primary_series` | `true` for the single primary mapped stock series for a given CIK; `false` for secondary share classes or non-stock securities. |
-| `company_ticker`, `mapping_status` | Matched SEC ticker and bridge outcome; unmapped and non-stock observations remain in the table. |
+| `company_ticker`, `mapping_status` | Matched SEC ticker (SEC form, e.g. `BRK-B`) and mapping outcome. SIP stock rows are `matched_exact`, the benchmark `excluded_non_stock`. |
 | `primary_selection_reason` | `company_primary_ticker` or `highest_trailing_252d_dollar_volume` on the selected primary ticker; null otherwise. |
-| `exchange`, `stooq_symbol` | Optional compatibility/source metadata; neutral consumers do not require a Stooq symbol. |
+| `exchange`, `stooq_symbol` | Stooq source metadata; null on SIP rows. |
 
 ### Build and select
 
-`build_daily_prices(daily_bars, companies, securities=None)` annotates normalized bars without
+SIP rows are annotated directly from the price universe: every universe stock is its
+company's primary series (`company_primary_ticker`). SIP rows of tickers that have left the
+universe (for example after a ticker change) keep their history and CIK but are no longer a
+primary series, so the market models use only the company's current ticker.
+
+`build_daily_prices(daily_bars, companies, securities=None)` annotates Stooq bars without
 dropping ETFs, unmapped stocks, or secondary classes. An optional ticker-grain `securities`
 frame supplies missing `exchange` and `instrument_type`; conflicting reference metadata is
 rejected. Missing classification stays `UNKNOWN` and cannot enter company analysis.
 The builder rejects duplicate or null observation keys and rebuilds company annotations.
-
-Primary selection reuses the existing deterministic rule:
+Its primary selection rule is:
 
 1. the first ticker in the companies dimension, when mapped;
 2. otherwise the highest trailing-252-row dollar volume;
-3. lexical ticker as the deterministic final tie-break (equivalent to the old `.US` suffix rule).
+3. lexical ticker as the deterministic final tie-break.
 
 For liquidity ranking, one complete source/basis per ticker is selected lexically; daily prices
 are not spliced between providers. Liquidity is the sum of the last 252 observed dollar-volume
-rows. Primary ticker annotations apply across all retained provider/basis observations.
-This uses the **current** company ticker order and end-of-history liquidity: it is retrospective
-and can change when history or sources change. It is not historical security-master evidence.
+rows. This uses the **current** company ticker order and end-of-history liquidity: it is
+retrospective and can change when history or sources change. It is not historical
+security-master evidence. `build_company_daily_prices` remains the ranking helper used by
+`build_daily_prices`; no company-only daily table is written.
 
-Analytical provider/basis selection is separate and mandatory:
+Analytical provider/basis selection for research is explicit:
 
 ```python
-selected = select_daily_price_series(daily_prices, source="stooq", adjustment="unknown")
+selected = select_daily_price_series(daily_prices, source="alpaca_sip", adjustment="all")
 company_prices = filter_company_daily_prices(selected)
 ```
 
@@ -81,30 +143,30 @@ rejects duplicate ticker/date rows. It never fills gaps from another source or b
 The strict company filter requires classification, primary flag, CIK, and date; it excludes
 null CIKs/non-primary/non-stock rows and rejects duplicate CIK/date rows. A primary flag alone
 is insufficient when source observations coexist. Benchmark lookup uses ticker `IVV` from the
-same selected basis, not a Stooq-native symbol.
+same selected basis.
 
-The current market-model and watchlist refresh instead publishes
-`selected_company_prices.parquet`: for each existing classified primary stock,
-SIP raw bars are preferred, with Stooq/unknown retained only before that company's
-first SIP bar, or for the whole history if it has no SIP. Missing dates after SIP
-begins are not filled from Stooq. SIP is joined using the existing primary-company
-mapping and punctuation-normalized ticker; unmapped or unclassified securities are
-not promoted to stocks. The source and adjustment remain visible on every row.
-The transition is not guaranteed to be price-compatible and should not be treated as
-a continuous, consistently adjusted return series.
+### Selected company prices
 
-SIP close and liquidity use raw bars; SIP moving average and momentum use the separately
-computed all-adjusted series on the same date. `technical_adjustment` records this
-distinction. If any adjusted close in a ticker's SIP history is null, non-finite, or
-non-positive, its SIP technical indicators are null rather than using invalid values.
-The refresh rejects invalid raw closes among mapped SIP symbols before publishing.
-Stooq indicators remain based on its unknown adjustment. Rolling windows are computed
-within each source and basis, never across the boundary.
+`refresh_market_models(project_root)` (run by `refresh_watchlist.py --alpaca` or
+`--refresh-market`) publishes `data/modelled/market_data/selected_company_prices.parquet`,
+one price history per company:
 
-The old `build_company_daily_prices` remains an in-memory compatibility/selection helper;
-neither its output nor a second full daily-feature table is written by the active notebook.
+- SIP primary stock rows: OHLCV, close and liquidity from the `raw` bars; MA200 and
+  momentum from the `all`-adjusted series on the same ticker and date.
+- Stooq primary stock rows only for dates before the company's first SIP bar, or for its
+  whole history if it has no SIP bars. Missing dates after SIP begins are not filled from
+  Stooq.
 
-### Rolling features and publication
+The source and adjustment remain visible on every row; `technical_adjustment` records the
+basis of the moving average and momentum (`all` for SIP, `unknown` for Stooq). If any
+adjusted close in a ticker's SIP history is null, non-finite, or non-positive, its SIP
+technical indicators and `technical_adjustment` are null rather than using invalid values.
+The refresh rejects invalid raw SIP closes, more than one SIP ticker per company, and
+duplicate company/date or ticker/date rows before publishing. Rolling windows are computed
+within each source and basis, never across the boundary, and the transition from Stooq to
+SIP is not price-compatible: do not treat it as a continuous, consistently adjusted series.
+
+### Rolling features
 
 `add_daily_market_features(daily_prices)` sorts and partitions strictly by
 `(ticker, source, adjustment)` and rejects duplicate series/date rows. All input rows survive.
@@ -119,44 +181,24 @@ history or adjust raw prices for corporate actions.
 | `above_moving_average_200d` | Close above MA200; null without MA200 |
 | `momentum_12_1_price_return` | `close.shift(21) / close.shift(252) - 1`; requires 253 observations |
 
-The notebook stages extraction in a temporary directory, upserts observations using
-`backfill_alpaca_daily_bars(..., new_rows=...)`, rebuilds annotations/features, validates the
-selected company projection, then writes and atomically replaces the canonical parquet.
-Incoming rows win on the exact observation key; other sources/bases remain. No active
-`company_daily_prices.parquet` or `daily_market_features.parquet` writer remains.
-Old files are not deleted by the notebook.
-
-The offline migration requires exact legacy CIK and matched-ticker parity. It may populate
-a missing `mapping_status` only when both legacy identifiers remain null and the rebuilt
-status is `unmatched`, `ambiguous`, or `excluded_non_stock`. Existing statuses and assigned
-company identities must match exactly. The manifest records `mapping_status_enriched_rows`;
-this metadata enrichment never assigns a previously unmapped observation to a company.
-
-Alpaca incremental requests use per-ticker/source/basis watermarks and a one-day overlap.
-They do not repair internal gaps or refresh all historical corporate-action adjustments.
-Besides bounded HTTP 429 retries, requests can be paced proactively with
-`min_request_interval` (seconds, shared across calls in one process; default 0). The
-watchlist script sets it from `--alpaca-requests-per-minute` (default 180; Alpaca's Basic
-plan allows 200 historical calls per minute).
+SIP features are computed per refresh group over each ticker's full stored history; Stooq
+features over the backfill window. Both writers stage their output in a temporary directory
+next to the canonical file and replace it atomically. No `company_daily_prices.parquet` or
+`daily_market_features.parquet` writer remains.
 
 ### Documented analytical exclusions
 
-`select_daily_price_series` excludes Stooq `SNYR` via the source-specific
-`STOOQ_ANALYTICAL_EXCLUSIONS` policy. The raw archive has zero OHLC on 2021-12-10,
-2021-12-14, and 2021-12-16; these closes produce infinite momentum on 2025-09-12,
-2025-09-15, and 2025-09-16. Sparse history makes 252 observations span years.
-Source rows remain unchanged for audit. This exclusion does not cover Alpaca SNYR,
-other symbols, or consumers bypassing this selector. Whole-file validation still reports
-retained source defects.
+`select_daily_price_series` and the selected company prices exclude Stooq `SNYR` via the
+source-specific `STOOQ_ANALYTICAL_EXCLUSIONS` policy. The raw archive has zero OHLC on
+2021-12-10, 2021-12-14, and 2021-12-16; these closes produce infinite momentum on
+2025-09-12, 2025-09-15, and 2025-09-16. Sparse history makes 252 observations span years.
+Source rows remain unchanged for audit. This exclusion does not cover Alpaca SNYR, other
+symbols, or consumers bypassing these selectors.
 
-The spot checks below do not certify an Alpaca series as a repair for an unreliable Stooq
-series. The preferred model's SIP selection is a separate source choice, not a third-party
-validation of historical prices. Yahoo is validation-only, not a persisted modelled source.
-Missing history or a provider error is not a pass; source boundaries remain visible and
-rolling features never combine the feeds.
-
-Third-provider spot checks on 2026-09-13 used Alpaca SIP `all` and Yahoo adjusted
-closes, with evidence in `temp/provider-comparison.json` (diagnostic only):
+Third-provider spot checks on 2026-09-13 compared Stooq anomalies with Alpaca SIP `all` and
+Yahoo adjusted closes, with evidence in `temp/provider-comparison.json` (diagnostic only).
+They do not certify an Alpaca series as a repair for an unreliable Stooq series. Yahoo is
+validation-only, not a persisted source. Missing history or a provider error is not a pass.
 
 | Window | Result |
 |---|---|
@@ -165,64 +207,32 @@ closes, with evidence in `temp/provider-comparison.json` (diagnostic only):
 | IVV, 2025-09-11 through 2025-09-17 | Five adjusted-close comparisons differ by less than 0.001%; a control sample, not full-history certification. |
 | DRH, 2012-05-07 and 2012-05-08 | Yahoo has valid OHLC, but Alpaca returned no bars. No Alpaca replacement is available for these checked legacy anomalies. |
 
-Of the 106 invalid Stooq OHLC observations, 103 predate 2016; the remaining three
-are SNYR's December 2021 zero-price rows. These spot checks do not certify all affected
-symbols or resolve adjustment semantics. No modelled price observations were replaced.
+Of the 106 invalid Stooq OHLC observations found in the full archive, 103 predate 2016; the
+remaining three are SNYR's December 2021 zero-price rows. These spot checks do not certify
+all affected symbols or resolve adjustment semantics.
+
+**Retired:** the run `data/modelled/backtest/runs/20260913-exclude-affected-symbols/`
+excluded the 49 symbols with those anomalies plus the orphaned secondary series DDT and
+TWOD (51 symbols, 291,601 rows) from the full Stooq history for the planned monthly
+backtest. It was built on Stooq prices and is obsolete now that Alpaca SIP is the price
+source; it is not maintained, and new analysis should not use its inputs. Its manifest
+and validation report remain on disk as a record.
 
 ## Security bridge
 
-### Run-only exclusion of affected symbols
-
-For run `20260913-exclude-affected-symbols`, the user approved excluding all 49 symbols
-with the 106 verified source OHLC anomalies until the full pattern is verified and repaired.
-Unlike the general Stooq/SNYR selector rule, this run removes **all dates and provider
-variants** for each affected symbol. It does not remove isolated days or reselect secondary
-tickers as company primaries. Features on retained symbols remain unchanged because daily
-windows are isolated by ticker/source/adjustment.
-
-Excluded symbols (36 stocks including SNYR, 13 ETFs):
-
-```text
-AGIG ARE AVB BEN BXMT CCJ CMT CRT CWI DDS DE DRH EFV ENSG EPR EPR_C
-EVX FITB GVA HST HUM ILTB ITM IWV KRC KRO LECO LII MLN NHI NUE PCG
-PSEC RWX SLG SMB SNYR SPAB SPMB SPTI SPTL STAG SUI TOVX TRP TWO
-UMH USB WCN
-```
-
-The initial gate then identified orphaned secondary histories: DDT (CIK 0000028917,
-4,031 rows) and TWOD (CIK 0001465740, 46 rows), whose primaries DDS and TWO were
-excluded above. The user separately approved excluding both residual series for this run,
-without promoting them to replacements. These are dependency exclusions, not newly
-identified OHLC defects. The final filter therefore excludes **51 symbols / 291,601 rows**,
-retaining **27,681,216 rows / 13,262 symbols**. The manifest distinguishes the 49 source
-anomaly exclusions from the two residual-series exclusions. The follow-up script is
-`temp/exclude_residual_secondary_series.py`; it compares schema, row count, and two
-row-hash sums against the canonical retained projection before publication.
-
-The run-specific `daily_prices.parquet`, exclusion dates/counts/reason, exact input paths,
-and validation report live under
-`data/modelled/backtest/runs/20260913-exclude-affected-symbols/`. Preparation is performed
-by `temp/prepare_excluded_symbol_run.py`, whose exclusion block records the reason in code.
-Canonical prices, fundamentals, raw archives, and the original full-data validation remain
-unchanged. Consumers must use the run manifest's inputs and rebuild their joins; existing
-market/watchlist/backtest outputs are not certified for this filtered universe. A company
-without eligible retained prices cannot enter a price-based portfolio.
-
-This is a retrospective data-quality selection, not a historically known universe. Report
-this exclusion bias with results. No permanent provider repair or blanket symbol ban is implied.
-
 `build_stooq_security_bridge()` maps Stooq stocks to SEC companies using ticker and exchange
-compatibility while preserving both native identifiers. Mapping status is one of
-`matched_exact`, `matched_ticker_only`, `unmatched`, `ambiguous`, or `excluded_non_stock`.
-Ambiguous mappings do not receive a CIK. ETFs remain in daily market data but are excluded from
-company/fundamental integration by default.
+compatibility while preserving both native identifiers. It is used for the Stooq backfill.
+Mapping status is one of `matched_exact`, `matched_ticker_only`, `unmatched`, `ambiguous`,
+or `excluded_non_stock`. Ambiguous mappings do not receive a CIK. ETFs remain in daily market
+data but are excluded from company/fundamental integration by default.
 
 ## `market_features`
 
 `align_market_features_to_fundamentals()` selects the latest company trading row on or before each
 SEC row's `filing_date`, grouped by CIK. It never aligns on `period_end` or require a secondary
-filing ticker to match the selected primary market series. The
-notebook persists the selected columns as a separate fact table at
+filing ticker to match the selected primary market series. `refresh_market_models`
+aligns the selected company prices (SIP and earlier Stooq rows) to every company with
+fundamentals and persists the selected columns as a separate fact table at
 `data/modelled/market_features/bulk_features.parquet`, keyed on `(cik, period_end)`.
 
 | Attribute | Description |
@@ -239,17 +249,24 @@ notebook persists the selected columns as a separate fact table at
 | `market_data_point_in_time_safe` | Always `false` for this retrospective implementation. |
 
 The filing-date join prevents simple report-date lookahead, but does not make latest-only
-source history point-in-time safe. Alignment rejects duplicates and mixed provider/basis inputs.
+source history point-in-time safe. Alignment rejects duplicate company/date rows, and mixed
+provider/basis inputs unless `allow_mixed_series=True`, which the market-model refresh uses
+for the SIP/Stooq selection. The refresh passes `maximum_price_age_days=10`: a filing whose
+latest price on or before its filing date is more than 10 calendar days older gets no market
+values, so a company whose prices end (for example one with Stooq history only, ending 2015)
+is not valued at a stale close.
 
 ## Latest market snapshot
 
-`data/modelled/market_features/latest.parquet` contains one row per mapped CIK for current
-screening. It combines the latest selected trading row with the latest reported
+`data/modelled/market_features/latest.parquet` contains one row per company with
+fundamentals for current screening. It uses **SIP rows only**: Stooq history ends at its
+archive window, so a company with only Stooq history has no current price. It combines the
+latest SIP trading row with the latest reported
 `common_shares_outstanding` and `fcf_ttm`. The watchlist uses this table, not the historical
 filing-date-aligned fact, so price and liquidity filters reflect the selected current snapshot.
 `market_cap_shares_date` makes the age of the reported share count explicit.
-`market_data_reference_date` is the latest available SIP raw or selected Stooq date;
-`market_data_is_stale` is true when the company's price predates it, and null when the
+`market_data_reference_date` is the latest date among the selected prices and SIP raw bars
+(normally the latest SIP bar); `market_data_is_stale` is true when the company's price predates it, and null when the
 company has no price. This is relative freshness only: if the entire dataset is old,
 the flag alone does not detect it. Market capitalization uses raw SIP close and the
 latest reported share count; splits between those dates or multiple share classes can

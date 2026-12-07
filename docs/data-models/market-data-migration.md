@@ -4,6 +4,11 @@
 migration. It modifies only the named canonical daily file, quarterly/latest market
 outputs, and obsolete daily tables. It never opens or deletes the raw Stooq ZIP.
 
+It was a one-off conversion of the Stooq-era files (September 2026) and is not part of the
+regular Alpaca SIP refresh. Its quarterly/latest outputs use one selected source/basis; run
+`scripts/refresh_watchlist.py --refresh-market` afterwards to rebuild them from SIP as
+described in [market-data.md](market-data.md).
+
 The migration inventories Parquet footers and disk space, copies all inputs under
 `data/raw/market_data_migration/<UTC timestamp>/originals/`, checks SHA-256 copies,
 then scans the source tables lazily with Polars. Duplicate keys (even identical duplicates),

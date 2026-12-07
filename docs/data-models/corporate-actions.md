@@ -7,7 +7,8 @@ tables derived from them with the raw daily bars of one price source. Written by
 `data/modelled/market_data/`.
 
 **Scope.** Total returns exist only for tickers with raw bars in the selected source
-(default `alpaca_iex`, currently the watchlist universe from mid-2020). Delisting outcomes
+(default `alpaca_sip`: the primary ticker of every company with fundamentals, plus `IVV`,
+from 2016). Delisting outcomes
 are fetched market-wide, but a delisted security only gets a `delisting_return` when its own
 last close is in the price data. This adds dividends and terminal payouts; it does **not**
 make the price universe survivorship-free or the history point-in-time. See
@@ -92,7 +93,10 @@ value rights. A security that leaves the exchange without an Alpaca action is on
 
 ## Validation
 
-Checked on 2026-12-07 on the home-lab data (99 `alpaca_iex` tickers, 2020-07-27 to 2026-12-06):
+Checked on 2026-12-07 on the home-lab data, before the switch to SIP: 99 tickers of the
+earlier provisional `alpaca_iex` source (the watchlist universe), 2020-07-27 to 2026-12-06.
+The rate semantics do not depend on the price feed; the total-return comparison has not been
+repeated on SIP.
 
 - **Rate semantics**, from raw records: ISRG's 2021 3-for-1 split is `old_rate 1 → new_rate 3`;
   PXD → XOM is `1 → 2.3234`; ANSS → SNPS is `cash_rate 199.91` plus `1 → 0.3399`; DHR's VLTO

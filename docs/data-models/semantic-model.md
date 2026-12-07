@@ -60,17 +60,18 @@ intersects with that selection. Multiple listings never duplicate fact rows. All
 attributes describe the **current** company dimension, not historical exchange membership.
 
 The quotation table retains its actual ticker, source, adjustment label, and nullable adjustment
-flag: the chosen price series can differ from the Company's first display ticker for multi-class
+flag: the ticker is in the provider's form (Alpaca writes `BRK.B` where SEC writes `BRK-B`),
+and an ad-hoc Stooq series can differ from the Company's first display ticker for multi-class
 issuers. It does not require a native Stooq symbol.
 
-The market refresh selects SIP raw prices when available for an existing primary security,
-with Stooq/unknown history before the first SIP observation or for companies without SIP.
+The market refresh selects Alpaca SIP raw prices for each company's primary ticker, with
+optional Stooq/unknown history before the first SIP observation or for companies without SIP.
 It does not fill later gaps from Stooq. The M partition imports that selected output; an empty
 file or duplicate `(cik, trade_date)` / `(ticker, trade_date)` fails refresh. Stooq's basis
 is unknown, so a chart crossing the source boundary is not a continuous adjusted series.
-Current primary selection uses today's company ticker order and full-history liquidity and is
-not a point-in-time security master. Other observations stay in canonical parquet but are not
-imported into this company-grain table.
+The primary ticker is today's first SEC ticker (for Stooq history, the current ticker order
+and full-history liquidity), not a point-in-time security master. Other observations stay in
+canonical parquet but are not imported into this company-grain table.
 
 The partition expects the selected output's columns and native Date field. Offline tests check generated schema,
 source/basis selection contracts, key guards, and existing report bindings; they do not execute
@@ -117,9 +118,9 @@ date, so a historical quarter and a newer quarter can share a filing date. The m
 these facts rather than relabeling that date as the original announcement.
 
 Daily data has no acceptance-time alignment; a filing-day close can precede an after-hours
-filing. Earnings may already have been disclosed in an earlier press release or 8-K. The latest
-Stooq series has unknown adjustment semantics and no version history, dividends, or reliable
-delisting returns, and bulk fundamentals may include restatements. Neither the charts nor
+filing. Earnings may already have been disclosed in an earlier press release or 8-K. Stored
+prices have no version history, dividends, or reliable delisting returns; Stooq history has
+unknown adjustment semantics; and bulk fundamentals may include restatements. Neither the charts nor
 the window return demonstrate causation or point-in-time investability. Raw SIP returns
 also do not correct for splits or dividends.
 

@@ -622,6 +622,8 @@ def test_refresh_alpaca_daily_prices_groups_tickers_keeps_other_sources_and_drop
     assert sorted(prices["source"].unique()) == ["alpaca_sip", "stooq"]
     sip = prices.filter(pl.col("source") == "alpaca_sip")
     assert sorted(sip["ticker"].unique()) == ["AAA", "BBB", "GONE", "IVV"]
+    # A ticker that left the universe keeps its history but no longer counts as primary.
+    assert sip.filter(pl.col("ticker") == "GONE")["is_primary_series"].to_list() == [False]
     assert sip.filter(pl.col("ticker") == "AAA").height == 3
     ivv = sip.filter(pl.col("ticker") == "IVV")
     assert ivv["is_primary_series"].unique().to_list() == [False]

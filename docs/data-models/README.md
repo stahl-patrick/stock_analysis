@@ -97,7 +97,8 @@ erDiagram
 ```
 
 `market_features_latest` is `market_features/latest.parquet`. `selected_company_prices`
-combines the SIP snapshot with Stooq history, so it is not a subset of `daily_prices`.
+joins SIP raw bars with indicators from the SIP adjusted series and keeps earlier Stooq
+history, so its rows are not a subset of `daily_prices` rows.
 
 ## Models
 
@@ -109,7 +110,7 @@ combines the SIP snapshot with Stooq history, so it is not a subset of `daily_pr
 | [building-blocks.md](building-blocks.md) | — | — | The quarter-normalization / time-intelligence / sector helpers, plus how the regression suite validates them. |
 | [watchlist.md](watchlist.md) | `watchlist` | `cik` | Companies screened for monitoring, with a (placeholder) score, reason, and event date. |
 | [ownership.md](ownership.md) | `insider_transactions`, `beneficial_owners` | transaction / holding | Who owns/trades the watchlist names: Form 4 insiders and 13D/13G >5% holders. |
-| [market-data.md](market-data.md) | `daily_prices`, `daily_market_features`, `market_features` | `ticker` × `trade_date` / `cik` × `period_end` | Single unified daily OHLCV table (`daily_prices`), rolling market signals, SEC mapping, and fundamental alignment. |
+| [market-data.md](market-data.md) | `daily_prices`, `selected_company_prices`, `market_features` | `ticker` × `trade_date` / `cik` × `trade_date` / `cik` × `period_end` | Alpaca SIP daily OHLCV (plus ad-hoc Stooq history) with rolling market signals and SEC mapping, the selected per-company prices, and fundamental alignment. |
 | [corporate-actions.md](corporate-actions.md) | `corporate_actions`, `total_return`, `listing_history` | action / `ticker` × `trade_date` / `ticker` | Alpaca dividends, splits and mergers; daily total returns from raw closes; delisting outcomes. |
 
 **Keep these in sync with the code.** Any change to a column, its source concept, or its

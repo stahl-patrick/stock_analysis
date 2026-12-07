@@ -15,6 +15,9 @@ from stock_analysis.market_data.select_preferred_market_prices import select_pre
 
 logger = logging.getLogger(__name__)
 
+# Calendar days between a filing date and the price used to value it.
+MAXIMUM_PRICE_AGE_DAYS = 10
+
 
 def refresh_market_models(project_root: Path) -> dict[str, Any]:
     """Rebuild selected company prices and market facts from daily_prices.
@@ -110,8 +113,11 @@ def refresh_market_models(project_root: Path) -> dict[str, Any]:
             )
             .collect(engine="streaming")
         )
+        # Stooq history ends in 2015; without a limit, later filings of a company without
+        # SIP prices would be valued at its last Stooq close.
         quarterly = align_market_features_to_fundamentals(
-            fundamentals, market, allow_mixed_series=True
+            fundamentals, market, allow_mixed_series=True,
+            maximum_price_age_days=MAXIMUM_PRICE_AGE_DAYS,
         ).select(
             "cik", "period_end", "ticker", "source", "adjustment", "technical_adjustment",
             "trade_date", "close", "market_cap", "market_cap_shares_date", "fcf_yield",

@@ -6,10 +6,11 @@ strategy) and delete it here.
 
 ## TODO-1 — Make market data point-in-time and total-return capable
 
-Latest Stooq US daily OHLCV ingestion, market cap, FCF yield, MA200, price momentum, and
-price/liquidity universe filters are implemented. Alpaca corporate actions, daily total
-returns from raw closes, and market-wide delisting/merger outcomes are implemented for the
-priced (currently watchlist) universe; see
+Alpaca SIP daily OHLCV (from 2016, for the primary ticker of every company with
+fundamentals), market cap, FCF yield, MA200, price momentum, and price/liquidity universe
+filters are implemented; see [../data-models/market-data.md](../data-models/market-data.md).
+Alpaca corporate actions, daily total returns from raw closes, and market-wide
+delisting/merger outcomes are implemented for the priced universe; see
 [../data-models/corporate-actions.md](../data-models/corporate-actions.md). Remaining before
 research-grade backtesting:
 
@@ -18,7 +19,8 @@ research-grade backtesting:
 - price a survivorship-free universe: raw bars for delisted securities and a dated
   security master (CUSIP/symbol reuse) so historical membership can be reconstructed;
 - value spin-offs and rights (now flagged as unhandled, with null returns);
-- keep filing-triggered fast-track signals out of scope while source data remains delayed.
+- keep filing-triggered fast-track signals out of scope while prices are daily bars without
+  filing-acceptance-time alignment.
 
 ## TODO-2 — Implement Lynch category buckets
 - Start with **fast growers + stalwarts** — map to existing quality/growth signals
@@ -31,7 +33,7 @@ Candidates:
 
 | Indicator | Data source |
 |---|---|
-| Index vs MA200 trend | Stooq market data (company MA200 built; index regime definition remains) |
+| Index vs MA200 trend | Alpaca SIP market data (company MA200 built; index regime definition remains) |
 | Credit spreads (HY OAS) | Non-EDGAR (FRED) |
 | Rate direction | Non-EDGAR (FRED) |
 | M&A deal volume | Non-EDGAR |
@@ -80,8 +82,8 @@ urgent; revisit when scale or a bulk refresh forces them:
 
 Carried from the feature implementation:
 
-- **Classic Altman Z for manufacturers.** Market cap and FCF yield now exist through the Stooq
-  integration; decide whether to add the classic market-value Altman model alongside the current
+- **Classic Altman Z for manufacturers.** Market cap and FCF yield now exist through the market
+  data integration; decide whether to add the classic market-value Altman model alongside the current
   book-value-only Z''.
 - ~~**Industry/SIC-based gating.**~~ **Done.** Sector + gate flags are derived on the
   [companies dimension](../data-models/companies.md) (`add_sector_classification`), and

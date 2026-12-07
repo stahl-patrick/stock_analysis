@@ -13,13 +13,14 @@ The two flows use different data sources and different quarterization code, but 
 at the `basics` schema: both produce a `basics` frame with identical columns, which both
 feed into the same `src/stock_analysis/features/` functions.
 
-A third supporting flow ingests the local Stooq US daily bulk archive with optional Alpaca
-acquisition (disabled by default), maps securities while retaining all source observations,
-and computes rolling features within each ticker/provider/adjustment series in one canonical
-daily table. Consumers explicitly select one provider and basis, then primary company rows,
-and align the latest available trading row to each filing date. See
-[market-data.md](data-models/market-data.md). The latest-only archive supports current screening
-and explicitly bias-limited retrospective strategy comparison, not point-in-time claims.
+A third supporting flow fetches Alpaca SIP daily bars (raw and split/dividend-adjusted, from
+2016) for the primary ticker of every company with fundamentals, plus optional ad-hoc Stooq
+history before 2016, and computes rolling features within each ticker/provider/adjustment
+series in one canonical daily table. The market models select one price history per company
+and align the latest available trading row to each filing date; research consumers explicitly
+select one provider and basis. See [market-data.md](data-models/market-data.md). The data
+support current screening and explicitly bias-limited retrospective strategy comparison, not
+point-in-time claims.
 
 ```mermaid
 flowchart TD
@@ -117,10 +118,12 @@ existing parquet files and saved notebook outputs can belong to an older run.
 3. Resume [refresh_bulk_company_facts.ipynb](../notebooks/refresh_bulk_company_facts.ipynb):
   extract bulk basics, then compute and persist quality features and red flags. Run
   setup again if the kernel was restarted, but do not repeat the download unnecessarily.
-4. Run [refresh_stooq_market_data.ipynb](../notebooks/refresh_stooq_market_data.ipynb)
-  to rebuild daily prices and quarterly/latest market outputs using the refreshed
-  company dimension and bulk fundamentals. Supply the local Stooq archive first;
-  this notebook does not download or replace it.
+4. Run `.venv/bin/python scripts/refresh_watchlist.py --alpaca --skip-ownership --skip-events`
+  to fetch Alpaca SIP prices and rebuild quarterly/latest market outputs using the refreshed
+  company dimension and bulk fundamentals; it also republishes the watchlist
+  (`--refresh-market` instead rebuilds the market outputs from existing prices without fetching).
+  See [homelab-schedule.md](homelab-schedule.md); pre-2016 Stooq history is a separate
+  ad-hoc step ([market-data.md](data-models/market-data.md#stooq-history-ad-hoc)).
 5. Run [build_watchlist.ipynb](../notebooks/build_watchlist.ipynb) to regenerate the
   Quality/QVM watchlists from bulk quality features, red flags, and market outputs.
 6. Run [refresh_ownership.ipynb](../notebooks/refresh_ownership.ipynb) if ownership
@@ -157,7 +160,7 @@ For a new company, first seed sufficient per-submission history with
 steps 4 and 5. A latest filing alone is not enough for quarter normalization and rolling
 metrics; feature modelling drops rows with incomplete rolling history.
 
-This track does not update the bulk files. The market-refresh, watchlist, and backtest
+This track does not update the bulk files. The market refresh and the watchlist and backtest
 notebooks currently consume **bulk** fundamentals, not these per-submission outputs.
 Running them after step 5 therefore does not incorporate the newly extracted filings
 into the screening pipeline. The two tracks remain separate; there is no automatic union.
@@ -177,15 +180,14 @@ into the screening pipeline. The two tracks remain separate; there is no automat
 | `data/modelled/beneficial_owners/beneficial_owners.parquet` | Schedule 13D/13G >5% holders for watchlist companies. Written by `refresh_ownership.ipynb` or `scripts/refresh_watchlist.py`. See [data-models/ownership.md](data-models/ownership.md). |
 | `data/modelled/filing_events/filing_events.parquet` | Tracked `NT 10-K/Q` late filings and `8-K` corporate/forensic events (`4.01`, `4.02`, `5.02`, `2.02`) for watchlist companies. Written by `scripts/refresh_watchlist.py`. |
 | `data/modelled/run_status.json` | Structured summary of the latest scheduled home-lab run (`scripts/run_schedule.py`): status, durations, watchlist diff, and recent forensic events. See [homelab-schedule.md](homelab-schedule.md). |
-| `data/raw/stooq/d_us_txt.zip` | Latest manually downloaded Stooq US daily bulk archive; gitignored. The notebook reads but does not replace the archive. |
-| `data/raw/alpaca_sip/<snapshot>/` | Validated historical SIP raw/all batches. Model refresh reads the latest snapshot; it does not fetch new SIP bars. |
-| `data/modelled/market_data/daily_prices.parquet` | Canonical daily OHLCV plus mapping and rolling liquidity/MA200/momentum; key `(ticker, trade_date, source, adjustment)`, typed dates, nullable adjustment bool, retained ETFs/unmapped/secondary stocks. Atomically published by the refresh notebook. |
-| `data/modelled/market_data/selected_company_prices.parquet` | Primary-company price history selected from SIP raw and older Stooq observations, with source-specific technical indicators. Power BI reads this file. |
+| `data/raw/stooq/d_us_txt.zip` | Optional manually downloaded Stooq US daily bulk archive; gitignored. Read, not replaced, by the ad-hoc `scripts/backfill_stooq_history.py`. |
+| `data/modelled/market_data/daily_prices.parquet` | Canonical daily OHLCV plus mapping and rolling liquidity/MA200/momentum; key `(ticker, trade_date, source, adjustment)`, typed dates, nullable adjustment bool. Alpaca SIP raw/all rows for the price universe (written by `refresh_watchlist.py --alpaca`) and optional Stooq history (written by `backfill_stooq_history.py`); each writer replaces the file atomically. |
+| `data/modelled/market_data/selected_company_prices.parquet` | Primary-company price history: SIP raw bars with indicators from the SIP adjusted series, and Stooq observations only before a company's first SIP bar. Written by `refresh_market_models` with `market_features/{bulk_features,latest}.parquet`. Power BI reads this file. |
 | `data/modelled/market_data/{corporate_actions,total_return,listing_history}.parquet` | Alpaca corporate actions, daily price/total returns from one source's raw closes, and per-ticker listing span and delisting outcome. Written by `scripts/refresh_corporate_actions.py`. See [data-models/corporate-actions.md](data-models/corporate-actions.md). |
 | `data/modelled/market_features/bulk_features.parquet` | **Market fact** (`cik` × `period_end`): filing-date-aligned price, market cap, FCF yield, liquidity, MA200, and momentum. |
 | `data/modelled/market_features/latest.parquet` | **Current market snapshot** (`cik`): latest explicitly selected price/signals combined with latest reported shares and FCF for watchlist filters; retains source/basis provenance. |
 | `data/modelled/backtest/{strategy_scores,portfolio_returns,evaluation}.parquet` | Quarterly score panel, portfolio diagnostics, and aggregated Quality/QVM evaluation. Every row carries explicit bias-control flags. |
-| `data/modelled/backtest/runs/20260913-exclude-affected-symbols/` | Run-only prices excluding all history/provider variants of the 49 affected symbols plus approved orphaned secondary series DDT/TWOD; manifest freezes reasons, counts, and input paths; `validation.json` checks these exact inputs. Canonical data remains untouched. Later run consumers must use this manifest, not cached outputs from the full universe. |
+| `data/modelled/backtest/runs/20260913-exclude-affected-symbols/` | **Retired.** Stooq-based run inputs that excluded 51 anomalous or orphaned symbols for the planned monthly backtest; obsolete since prices moved to Alpaca SIP and kept only as a record. See [data-models/market-data.md](data-models/market-data.md#documented-analytical-exclusions). |
 | `temp/bulk_company_basics_concepts.parquet` | XBRL concept inventory (taxonomy/concept/label + company/fact counts) discovered while parsing the bulk snapshot. Diagnostic, not part of the `basics` data model — kept out of `data/modelled/` on purpose. |
 | `temp/bulk_company_basics_summary.json` | Run summary for the bulk parser: files seen, companies written/skipped, skip reasons. Same diagnostic-only treatment. |
 
@@ -201,8 +203,7 @@ into the screening pipeline. The two tracks remain separate; there is no automat
 | [full_company_info.ipynb](../notebooks/full_company_info.ipynb) | Supporting/reference | Build the company dimension dataset (`data/modelled/companies/companies.parquet`) from the SEC bulk submissions archive. Feeds `add_company_sector` in both facts pipelines. |
 | [build_watchlist.ipynb](../notebooks/build_watchlist.ipynb) | Screen → watchlist | Publish fixed Quality and QVM top-100 lists after market floors and forensic vetoes. |
 | [refresh_ownership.ipynb](../notebooks/refresh_ownership.ipynb) | Watchlist → ownership | For the watchlist companies, refresh indexes and extract Form 4 insider transactions + 13D/13G beneficial owners into `data/modelled/`. |
-| [refresh_stooq_market_data.ipynb](../notebooks/refresh_stooq_market_data.ipynb) | Daily market data | Rebuild canonical observations, then select preferred SIP/Stooq prices and write quarterly/latest market outputs. SIP snapshots are acquired separately. |
-| [backtest_watchlist.ipynb](../notebooks/backtest_watchlist.ipynb) | Strategy research | Read canonical daily prices, explicitly select legacy `stooq`/`unknown` as LIMITED retrospective input, filter primary companies, and compare frozen Quality/QVM definitions with ticker IVV on the same basis. |
+| [backtest_watchlist.ipynb](../notebooks/backtest_watchlist.ipynb) | Strategy research | Read canonical daily prices, explicitly select Alpaca SIP `alpaca_sip`/`all` as LIMITED retrospective input, filter primary companies, and compare frozen Quality/QVM definitions with ticker IVV on the same basis. |
 | [exploratory_analysis.ipynb](../notebooks/exploratory_analysis.ipynb) | Ad hoc | Scratch notebook for exploring whatever is currently under `data/modelled/`. |
 
 ## Daily-price migration boundary
@@ -230,11 +231,12 @@ notebooks on legacy local data:
   ETF/unmapped/secondary retention, and exact OHLCV reconciliation against each source input.
 5. Validate `select_daily_price_series(staged, "stooq", "unknown")` followed by
   `filter_company_daily_prices(...)`, then atomically replace the canonical file. Rebuild
-  quarterly/latest outputs with the refreshed notebook and refresh Power BI locally.
+  quarterly/latest outputs with `scripts/refresh_watchlist.py --refresh-market` and refresh
+  Power BI locally.
 6. Only after all readers and reconciliation pass, archive redundant old daily outputs outside
   active dataset folders. The implementation does not delete these files automatically.
 
-The default Stooq/unknown basis is LIMITED retrospective research, not verified raw or total
+The Stooq/unknown basis is LIMITED retrospective research, not verified raw or total
 returns. Unknown classification stays UNKNOWN; primary ranking uses current ticker metadata
 and full-history liquidity. Offline tests cover source schema and report references, not
 Power BI M/DAX execution; a Desktop refresh is a separate runtime acceptance check.
