@@ -90,6 +90,14 @@ Raw, adjusted, and different-provider observations coexist without overwriting o
 Existing local parquet files are not automatically migrated by a code change; see
 [market-data-migration.md](market-data-migration.md) for the one-off legacy migration.
 
+Rows are written ordered by `cik`, `ticker`, `adjustment`, `trade_date` (rows without a `cik`,
+such as `IVV`, last) in row groups of 100,000 rows, so a scan filtered to one company reads only
+one or two row groups (the dashboard's company page). The SIP refresh and the Stooq backfill
+sort CIK ranges one at a time
+([write_daily_prices.py](../../src/stock_analysis/market_data/write_daily_prices.py)): a single
+sort of the ~16M-row table peaks at ~7.5 GB, the ranged write at ~0.9 GB. Do not rely on the
+order for correctness; sort explicitly where order matters.
+
 | Attribute | Description |
 |---|---|
 | `ticker` | Uppercase security ticker symbol in the provider's form (e.g. `AAPL`, `BRK.B`, `IVV`). |

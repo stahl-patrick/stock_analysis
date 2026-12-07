@@ -26,6 +26,7 @@ from stock_analysis.market_data.add_daily_market_features import add_daily_marke
 from stock_analysis.market_data.build_daily_prices import build_daily_prices
 from stock_analysis.market_data.build_stooq_security_bridge import canonicalize_ticker
 from stock_analysis.market_data.extract_stooq_daily_prices import extract_stooq_daily_prices
+from stock_analysis.market_data.write_daily_prices import sink_daily_prices_by_company
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +82,7 @@ def backfill_stooq_history(
         if daily_prices_path.exists():
             frames.insert(0, pl.scan_parquet(daily_prices_path).filter(pl.col("source") != "stooq"))
         staged = stage / "daily_prices.parquet"
-        pl.concat(frames, how="diagonal_relaxed").sink_parquet(staged, engine="streaming")
+        sink_daily_prices_by_company(pl.concat(frames, how="diagonal_relaxed"), staged)
         staged.replace(daily_prices_path)
 
     summary = {

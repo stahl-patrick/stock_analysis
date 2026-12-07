@@ -631,3 +631,25 @@ def test_refresh_alpaca_daily_prices_groups_tickers_keeps_other_sources_and_drop
     assert sip.filter(pl.col("ticker") == "BBB")["primary_selection_reason"].unique().to_list() == ["company_primary_ticker"]
     assert "moving_average_200d" in prices.columns
     assert summary["tickers_without_bars"] == []
+
+
+def test_sink_daily_prices_by_company_orders_rows_in_company_ranges(tmp_path: Path) -> None:
+    from stock_analysis.market_data.write_daily_prices import sink_daily_prices_by_company
+
+    frame = pl.DataFrame({
+        "cik": ["0000000005", None, "0000000001", "0000000003", "0000000001", "0000000004", "0000000002"],
+        "ticker": ["EEE", "IVV", "AAA", "CCC", "AAA", "DDD", "BBB"],
+        "adjustment": ["raw", "all", "all", "raw", "all", "raw", "raw"],
+        "trade_date": [date(2024, 1, d) for d in (2, 2, 3, 2, 2, 2, 2)],
+    })
+    path = tmp_path / "daily_prices.parquet"
+
+    sink_daily_prices_by_company(frame.lazy(), path, groups=2)
+
+    written = pl.read_parquet(path)
+    assert written.select("cik", "trade_date").rows() == [
+        ("0000000001", date(2024, 1, 2)), ("0000000001", date(2024, 1, 3)), ("0000000002", date(2024, 1, 2)),
+        ("0000000003", date(2024, 1, 2)), ("0000000004", date(2024, 1, 2)), ("0000000005", date(2024, 1, 2)),
+        (None, date(2024, 1, 2)),
+    ]
+    assert list(tmp_path.iterdir()) == [path]

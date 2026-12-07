@@ -10,6 +10,7 @@ import polars as pl
 
 from stock_analysis.market_data.add_daily_market_features import add_daily_market_features
 from stock_analysis.market_data.alpaca_daily_bars import _BAR_SCHEMA, backfill_alpaca_daily_bars
+from stock_analysis.market_data.write_daily_prices import sink_daily_prices_by_company
 
 logger = logging.getLogger(__name__)
 
@@ -110,7 +111,7 @@ def refresh_alpaca_daily_prices(
                 pl.when(left).then(None).otherwise(reason).alias("primary_selection_reason"),
             ))
         staged = stage / "daily_prices.parquet"
-        pl.concat(frames, how="diagonal_relaxed").sink_parquet(staged, engine="streaming")
+        sink_daily_prices_by_company(pl.concat(frames, how="diagonal_relaxed"), staged)
         summary = (
             pl.scan_parquet(staged)
             .filter(pl.col("source") == SOURCE)
