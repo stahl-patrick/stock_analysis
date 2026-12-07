@@ -93,13 +93,17 @@ def _sector_percentiles(cik: str, version: tuple[float, ...]) -> pl.DataFrame:
 
 @st.cache_data(show_spinner=False, max_entries=64)
 def _adjusted_prices(cik: str, version: tuple[float, ...]) -> pl.DataFrame:
-    prices = _data.load_table("daily_prices")
+    path = _data.DATA_DIR / _data.TABLES["daily_prices"]
     columns = ["ticker", "trade_date", "close", "moving_average_200d", "source"]
-    if prices is None:
+    if not path.exists():
         return pl.DataFrame(schema={c: pl.String for c in columns})
-    company = prices.filter(
-        (pl.col("cik") == cik) & (pl.col("adjustment") == "all") & pl.col("is_primary_series")
-    ).select(columns)
+    # daily_prices holds every company's history (~16M rows); read only this company's rows.
+    company = (
+        pl.scan_parquet(path)
+        .filter((pl.col("cik") == cik) & (pl.col("adjustment") == "all") & pl.col("is_primary_series"))
+        .select(columns)
+        .collect()
+    )
     if company.is_empty():
         return company
     # Never splice providers: keep the single source with the most observations.
