@@ -27,11 +27,11 @@ st.set_page_config(page_title="Learn: financial statements", layout="wide")
 st.title("Learn: financial statements")
 st.markdown(
     "Pick a company you know and read its income statement, balance sheet and cash-flow "
-    "statement. **Hover over (or tab to) any line name or number** to see what it means, where "
-    "the number comes from and how analysts use it. These are the project's *standardized "
-    "subset* of about twenty items taken from the SEC's XBRL data, laid out like the real "
-    "documents — not the full statement as filed, so many lines of the original are combined "
-    "into the *implied* lines (marked **calc**) that are calculated here."
+    "statement. **Hover over (or tab to) any line name or number** for a plain-English "
+    "explanation of what it actually means, what can be hiding inside it, and how the number "
+    "was put together. These are the project's *standardized subset* of about twenty items "
+    "from SEC filings, laid out like the real documents — lines marked **calc** are computed "
+    "here from the reported lines."
 )
 
 # Overlays are pure CSS (hover/focus) because st.html ignores JavaScript by default. They open
@@ -62,24 +62,66 @@ _CSS = """
 .fs-tip { position: relative; display: inline-block; cursor: help; outline: none;
   border-bottom: 1px dotted rgba(128,128,128,0.7); }
 .fs-tip:focus-visible { outline: 2px solid #1f6feb; outline-offset: 1px; }
-.fs-tip-body { display: none; position: absolute; z-index: 1000; top: 100%; left: 0;
-  width: min(24rem, 80vw); white-space: normal; text-align: left;
-  font-family: sans-serif; font-style: normal; font-weight: 400; font-size: 0.8rem; line-height: 1.35;
-  text-transform: none; letter-spacing: normal; background: #1f2430; color: #f3f4f6;
-  border-radius: 0.4rem; padding: 0.55rem 0.7rem; box-shadow: 0 4px 14px rgba(0,0,0,0.3); }
-.fs-tip-body b { color: #ffffff; }
-.fs-tip-body p { margin: 0.25rem 0 0; }
-.fs-tip-body .fs-k { color: #9ecbff; font-weight: 600; }
+.fs-tip-body { display: none; position: absolute; z-index: 1000; top: calc(100% + 4px); left: 0;
+  width: min(23rem, 84vw); white-space: normal; text-align: left;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-style: normal; font-weight: 400; font-size: 0.8rem; line-height: 1.42;
+  text-transform: none; letter-spacing: normal; background: #181c26; color: #e5e7eb;
+  border: 1px solid rgba(255,255,255,0.1); border-top: 3px solid var(--fs-accent, #3b82f6);
+  border-radius: 0.6rem; padding: 0.7rem 0.85rem;
+  box-shadow: 0 12px 28px rgba(0,0,0,0.42), 0 2px 6px rgba(0,0,0,0.25); }
+.fs-accent-income { --fs-accent: #3b82f6; }
+.fs-accent-balance { --fs-accent: #f59e0b; }
+.fs-accent-cash { --fs-accent: #10b981; }
+.fs-accent-ratio { --fs-accent: #a855f7; }
+.fs-tip-head { display: flex; align-items: flex-start; gap: 0.55rem; margin-bottom: 0.45rem; }
+.fs-tip-icon { font-size: 1.45rem; line-height: 1.1; flex: 0 0 auto; }
+.fs-tip-title { font-size: 0.92rem; font-weight: 700; color: #ffffff; line-height: 1.2; }
+.fs-tip-tagline { font-size: 0.76rem; color: #cbd5e1; font-style: italic; margin-top: 0.1rem; }
+.fs-tip-pill { display: inline-block; font-size: 0.66rem; font-weight: 600; padding: 0.08rem 0.42rem;
+  border-radius: 999px; background: rgba(255,255,255,0.09); color: #cbd5e1; white-space: nowrap; }
+.fs-tip-def { margin: 0.35rem 0 0.5rem; color: #f3f4f6; }
+.fs-tip-formula { background: rgba(255,255,255,0.06); border: 1px dashed rgba(255,255,255,0.18);
+  border-radius: 0.4rem; padding: 0.32rem 0.55rem; margin: 0.4rem 0;
+  font-size: 0.76rem; font-weight: 600; color: #e2e8f0; }
+.fs-tip-inside { background: rgba(255,255,255,0.045); border-radius: 0.45rem;
+  padding: 0.45rem 0.6rem; margin: 0.45rem 0; }
+.fs-tip-kicker { font-size: 0.66rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 0.05em; color: var(--fs-accent, #93c5fd); margin-bottom: 0.25rem; }
+.fs-tip-inside ul { margin: 0; padding-left: 1rem; font-size: 0.77rem; line-height: 1.36; }
+.fs-tip-inside li { margin: 0.14rem 0; color: #e5e7eb; font-size: 0.77rem; line-height: 1.36; }
+.fs-tip-watch { border-left: 2.5px solid var(--fs-accent, #3b82f6); padding: 0.15rem 0 0.15rem 0.55rem;
+  margin: 0.45rem 0; color: #dbeafe; font-size: 0.78rem; }
+.fs-tip-read { margin-top: 0.28rem; color: #ffffff; font-weight: 600; }
+.fs-tip-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 0.35rem; margin-top: 0.5rem; padding-top: 0.4rem;
+  border-top: 1px solid rgba(255,255,255,0.09); font-size: 0.72rem; color: #94a3b8; }
+.fs-val-hero { font-size: 1.15rem; font-weight: 700; color: #ffffff; font-variant-numeric: tabular-nums;
+  margin: 0.2rem 0 0.4rem; }
+.fs-val-missing { font-size: 0.82rem; color: #fbbf24; background: rgba(251,191,36,0.1);
+  border-radius: 0.4rem; padding: 0.35rem 0.55rem; margin: 0.35rem 0; }
+.fs-math-table { width: 100%; border-collapse: collapse; margin: 0.35rem 0; font-size: 0.76rem; }
+.fs-math-table td { padding: 0.16rem 0; border: none; color: #e5e7eb; white-space: normal; text-align: left; }
+.fs-math-table td.fs-math-num { text-align: right; font-variant-numeric: tabular-nums;
+  white-space: nowrap; padding-left: 0.6rem; color: #ffffff; font-weight: 500; }
+.fs-math-table tr.fs-math-total td { border-top: 1px solid rgba(255,255,255,0.2);
+  padding-top: 0.25rem; font-weight: 700; color: #ffffff; }
 .fs-tip:hover > .fs-tip-body, .fs-tip:focus > .fs-tip-body, .fs-tip:focus-within > .fs-tip-body { display: block; }
 .fs-open-left > .fs-tip-body { left: auto; right: 0; }
-.fs-open-up > .fs-tip-body { top: auto; bottom: 100%; }
-th .fs-tip-body { width: min(34rem, 85vw); }
+.fs-open-up > .fs-tip-body { top: auto; bottom: calc(100% + 4px); }
+th .fs-tip-body { width: min(29rem, 86vw); }
 .fs-read { font-family: sans-serif; font-size: 0.75rem; opacity: 0.8; max-width: 22rem; margin-top: 0.1rem; }
 .fs-legend { font-family: sans-serif; font-size: 0.8rem; opacity: 0.8; margin-top: 0.4rem; }
 </style>
 """
 
 _UNIT_KIND = {"USD": "money", "shares": "number", "percent": "percent", "ratio": "ratio"}
+_STATEMENT_ACCENT = {
+    "Income statement": "fs-accent-income",
+    "Balance sheet": "fs-accent-balance",
+    "Cash-flow statement": "fs-accent-cash",
+    "Key ratios": "fs-accent-ratio",
+}
 
 
 def _is_missing(value: Any) -> bool:
@@ -101,98 +143,114 @@ def _short(value: float | None, unit: str) -> str:
     return f"{text} shares" if unit == "shares" and not _is_missing(value) else text
 
 
-def _tip(content: str, body: str, classes: str = "") -> str:
+def _tip(content: str, body: str, classes: str = "", accent: str = "") -> str:
     return (
         f'<span class="fs-tip {classes}" tabindex="0">{content}'
-        f'<span class="fs-tip-body" role="tooltip">{body}</span></span>'
+        f'<span class="fs-tip-body {accent}" role="tooltip">{body}</span></span>'
     )
-
-
-def _p(key: str, text: str) -> str:
-    return f'<p><span class="fs-k">{escape(key)}:</span> {escape(text)}</p>'
 
 
 def _glossary_body(line: str, note: str | None = None) -> str:
     entry = GLOSSARY[line]
+    icon_html = f'<span class="fs-tip-icon">{escape(entry.icon)}</span>' if entry.icon else ""
+    tagline_html = f'<div class="fs-tip-tagline">{escape(entry.tagline)}</div>' if entry.tagline else ""
     parts = [
-        f"<b>{escape(entry.label)}</b> <span>({escape(entry.statement)})</span>",
-        _p("What it is", entry.definition),
-        _p("Why it matters", entry.why_it_matters),
-        _p("Where it comes from", entry.source),
-        _p("Caveats", entry.caveats),
+        f'<div class="fs-tip-head">{icon_html}<div>'
+        f'<div class="fs-tip-title">{escape(entry.label)}</div>{tagline_html}</div></div>',
+        f'<div class="fs-tip-def">{escape(entry.definition)}</div>',
     ]
+    if not entry.xbrl_concepts and entry.source:
+        parts.append(f'<div class="fs-tip-formula">🧮 {escape(entry.source)}</div>')
+    if entry.whats_inside:
+        bullets = "".join(f"<li>{escape(item)}</li>" for item in entry.whats_inside)
+        parts.append(
+            '<div class="fs-tip-inside">'
+            '<div class="fs-tip-kicker">What can be inside &amp; why it varies</div>'
+            f"<ul>{bullets}</ul></div>"
+        )
+    watch_html = escape(entry.why_it_matters)
     if entry.how_to_read:
-        parts.append(_p("How to read it", entry.how_to_read))
-    if note:
-        parts.append(_p("Note", note))
+        watch_html += f'<div class="fs-tip-read">👉 {escape(entry.how_to_read)}</div>'
+    parts.append(
+        '<div class="fs-tip-watch">'
+        '<div class="fs-tip-kicker">Why you care</div>'
+        f"{watch_html}</div>"
+    )
+    foot_note = " ".join(text for text in (entry.caveats, note) if text)
+    badge = f'<span class="fs-tip-pill">{escape(entry.kind_badge)}</span>' if entry.kind_badge else ""
+    if foot_note or badge:
+        parts.append(f'<div class="fs-tip-foot"><span>{escape(foot_note)}</span>{badge}</div>')
     return "".join(parts)
 
 
-def _period_text(row: dict[str, Any], annual: bool) -> str:
-    if annual:
-        return f"fiscal {row['fiscal_year']}, year ended {row['period_end']}"
-    return f"fiscal {row['fiscal_year']} Q{row['fiscal_quarter']}, quarter ended {row['period_end']}"
-
-
-def _filing_text(row: dict[str, Any]) -> str:
+def _filing_pill(row: dict[str, Any]) -> str:
     if row["form"] is None:
-        return "unknown."
-    accession = f", accession {row['submission_number']}" if row["submission_number"] else ""
-    return (
-        f"{row['form']} filed {row['filing_date']}{accession} — the filing that first made this "
-        "period available."
-    )
+        return "📄 Filing unknown"
+    return f"📄 {row['form']} · filed {row['filing_date']}"
+
+
+def _build_note(row: dict[str, Any], annual: bool) -> str:
+    unit = row["unit"]
+    if unit == "USD" and row["quarters_available"] is not None:
+        return "Added up across all 4 fiscal quarters."
+    if annual and row["line"] not in FLOW_COLUMNS:
+        return f"One-day snapshot at fiscal year-end ({row['period_end']})."
+    if row["fiscal_quarter"] == 4 and row["line"] in FLOW_COLUMNS:
+        return "Single Q4 figure (10-K full year minus Q1–Q3)."
+    if row["line"] in FLOW_COLUMNS:
+        return "Single-quarter total."
+    return f"One-day snapshot on {row['period_end']}."
 
 
 def _value_body(row: dict[str, Any], values: dict[tuple[str, int], float | None], annual: bool) -> str:
+    entry = GLOSSARY[row["line"]]
     unit = row["unit"]
     value = row["value"]
-    parts = [f"<b>{escape(row['label'])} — {escape(row['period_label'])}</b>"]
+    icon_html = f'<span class="fs-tip-icon">{escape(entry.icon)}</span>' if entry.icon else ""
+    parts = [
+        f'<div class="fs-tip-head">{icon_html}<div>'
+        f'<div class="fs-tip-title">{escape(row["label"])}</div>'
+        f'<div class="fs-tip-tagline">{escape(row["period_label"])} · ended {escape(str(row["period_end"]))}</div>'
+        "</div></div>"
+    ]
     if row["formula"] is not None:
-        parts.append(_p("Formula", row["formula"]))
-        input_lines = [
-            f"{escape(GLOSSARY[key].label)}: {escape(_exact(values.get((key, row['period_order'])), _input_unit(key)))}"
+        if not _is_missing(value):
+            parts.append(f'<div class="fs-val-hero">{escape(_exact(value, unit))}</div>')
+        parts.append(f'<div class="fs-tip-formula">🧮 {escape(row["formula"])}</div>')
+        math_rows = "".join(
+            f"<tr><td>{escape(GLOSSARY[key].label)}</td>"
+            f'<td class="fs-math-num">{escape(_exact(values.get((key, row["period_order"])), _input_unit(key)))}</td></tr>'
             for key in row["inputs"]
-        ]
-        parts.append(f'<p><span class="fs-k">Inputs:</span><br>{"<br>".join(input_lines)}</p>')
+        )
         if _is_missing(value):
             missing = [GLOSSARY[k].label for k in row["inputs"] if _is_missing(values.get((k, row["period_order"])))]
             reason = (
-                "missing input(s): " + ", ".join(missing)
+                "Missing " + ", ".join(missing)
                 if missing
-                else "the denominator is zero or the result is undefined"
+                else "Cannot divide by zero (or undefined)"
             )
-            parts.append(_p("Result", f"not calculated — {reason}. Missing is not the same as zero."))
+            parts.append(f'<table class="fs-math-table">{math_rows}</table>')
+            parts.append(f'<div class="fs-val-missing">Blank ≠ zero — {escape(reason)}.</div>')
         else:
-            parts.append(_p("Result", _exact(value, unit)))
+            math_rows += (
+                f'<tr class="fs-math-total"><td>Result</td>'
+                f'<td class="fs-math-num">{escape(_exact(value, unit))}</td></tr>'
+            )
+            parts.append(f'<table class="fs-math-table">{math_rows}</table>')
     elif _is_missing(value):
-        reason = "Not reported/tagged for this period in the SEC data, so it is shown as — (not zero)."
         quarters = row["quarters_available"]
         if annual and quarters is not None and quarters < 4:
-            reason = (
-                f"Only {quarters} of 4 discrete quarters are available for this fiscal year, so no "
-                "annual total is shown (missing, not zero)."
-            )
-        parts.append(_p("Value", reason))
-    else:
-        parts.append(_p("Value", _exact(value, unit)))
-    parts.append(_p("Period", _period_text(row, annual)))
-    if row["formula"] is None and not _is_missing(value):
-        if unit == "USD" and row["quarters_available"] is not None:
-            parts.append(_p("How it was built", "Sum of the four discrete fiscal quarters."))
-        elif annual and row["line"] not in FLOW_COLUMNS:
-            parts.append(_p("How it was built", "Balance at the fiscal year-end (fiscal Q4) date."))
-        elif row["fiscal_quarter"] == 4 and row["line"] in FLOW_COLUMNS:
-            parts.append(_p("How it was built", "Fiscal Q4 is normally derived as the 10-K full-year amount minus the three 10-Q quarters."))
-        elif row["line"] in FLOW_COLUMNS:
-            parts.append(
-                _p("How it was built", "Single (discrete) quarter; year-to-date 10-Q amounts are differenced when needed.")
-            )
+            reason = f"Only {quarters} of 4 quarters are in the data, so we leave the full year blank rather than guessing."
         else:
-            parts.append(_p("How it was built", "Balance at the quarter-end date."))
+            reason = "Not reported by the company for this period — blank means missing, not zero."
+        parts.append(f'<div class="fs-val-missing">🤷 {escape(reason)}</div>')
+    else:
+        parts.append(f'<div class="fs-val-hero">{escape(_exact(value, unit))}</div>')
+        note_parts = [_build_note(row, annual)]
         if row["note"]:
-            parts.append(_p("Sign", row["note"]))
-    parts.append(_p("Source filing", _filing_text(row)))
+            note_parts.append(row["note"])
+        parts.append(f'<div class="fs-tip-def">{" ".join(escape(n) for n in note_parts)}</div>')
+    parts.append(f'<div class="fs-tip-foot"><span>{escape(_filing_pill(row))}</span></div>')
     return "".join(parts)
 
 
@@ -237,13 +295,21 @@ def _render_table(
         open_up = "fs-open-up" if index >= len(lines) - 3 and len(lines) > 4 else ""
         row_class = {"subtotal": "fs-subtotal", "derived": "fs-derived"}.get(first["kind"], "")
         badge = '<span class="fs-badge">calc</span>' if first["formula"] is not None and first["kind"] != "ratio" else ""
-        label = _tip(f"{escape(first['label'])}{badge}", _glossary_body(first["line"], first["note"]), open_up)
+        accent = _STATEMENT_ACCENT.get(GLOSSARY[first["line"]].statement, "")
+        label = _tip(
+            f"{escape(first['label'])}{badge}",
+            _glossary_body(first["line"], first["note"]),
+            open_up,
+            accent,
+        )
         value_cells = []
         for column, cell in enumerate(cells):
             missing = _is_missing(cell["value"])
             direction = "fs-open-left" if column >= len(cells) / 2 else ""
             content = '<span class="fs-missing">—</span>' if missing else escape(_short(cell["value"], cell["unit"]))
-            value_cells.append(f"<td>{_tip(content, _value_body(cell, values, annual), f'{direction} {open_up}')}</td>")
+            value_cells.append(
+                f"<td>{_tip(content, _value_body(cell, values, annual), f'{direction} {open_up}', accent)}</td>"
+            )
         if how_to_read:
             label += f'<div class="fs-read">{escape(GLOSSARY[first["line"]].how_to_read)}</div>'
         rows_html.append(
@@ -267,7 +333,8 @@ def _date_label(value: date | None) -> str:
 
 def _identity_html(check: pl.DataFrame) -> str:
     entry = GLOSSARY["balance_sheet_identity"]
-    label = _tip(escape(entry.label), _glossary_body("balance_sheet_identity"))
+    accent = _STATEMENT_ACCENT[entry.statement]
+    label = _tip(escape(entry.label), _glossary_body("balance_sheet_identity"), accent=accent)
     rows = check.sort("period_order").to_dicts()
     header = "".join(f'<th scope="col">{escape(r["period_label"])}</th>' for r in rows)
     cells = []
@@ -276,36 +343,51 @@ def _identity_html(check: pl.DataFrame) -> str:
         "gap": "Gap",
         "missing": "Cannot check",
     }
+    status_badge = {
+        "balanced": "✅ Balances",
+        "gap": "⚠️ Small gap",
+        "missing": "❔ Cannot check",
+    }
     for column, r in enumerate(rows):
         direction = "fs-open-left" if column >= len(rows) / 2 else ""
         if r["status"] == "missing":
-            explanation = "Total assets, total liabilities or equity is not available for this period."
+            explanation = "One of the three totals wasn't reported for this period, so we can't run the check."
         elif r["status"] == "balanced":
             explanation = (
-                "Assets equal liabilities plus equity"
-                + (" exactly — possibly because liabilities were computed as assets − equity." if r["is_exact"] else " within 0.1% of assets.")
+                "Assets equal Liabilities + Equity"
+                + (
+                    " to the penny — either reported cleanly, or liabilities were filled in as Assets − Equity."
+                    if r["is_exact"]
+                    else " (within 0.1% of assets)."
+                )
             )
         else:
             explanation = (
-                "Assets differ from liabilities plus equity, typically because of noncontrolling "
-                "interests or temporary (mezzanine) equity outside the tagged equity total."
+                "Assets don't quite match Liabilities + Equity — usually because of minority partners' "
+                "stakes or temporary equity tucked outside the main equity line."
             )
+        diff_text = _exact(r["difference"], "USD") + (
+            "" if _is_missing(r["difference_pct"]) else f" ({r['difference_pct']:.2%})"
+        )
         body = "".join(
             [
-                f"<b>{escape(entry.label)} — {escape(r['period_label'])}</b>",
-                _p("Total assets", _exact(r["total_assets"], "USD")),
-                _p("Total liabilities", _exact(r["total_liabilities"], "USD")),
-                _p("Stockholders' equity", _exact(r["stockholders_equity"], "USD")),
-                _p("Liabilities + equity", _exact(r["liabilities_and_equity"], "USD")),
-                _p("Difference", _exact(r["difference"], "USD")
-                   + ("" if _is_missing(r["difference_pct"]) else f" ({r['difference_pct']:.2%} of assets)")),
-                _p("Result", explanation),
+                f'<div class="fs-tip-head"><span class="fs-tip-icon">{escape(entry.icon)}</span><div>'
+                f'<div class="fs-tip-title">{escape(entry.label)} — {escape(r["period_label"])}</div>'
+                f'<span class="fs-tip-pill">{escape(status_badge[r["status"]])}</span></div></div>',
+                '<table class="fs-math-table">'
+                f'<tr><td>Total assets</td><td class="fs-math-num">{escape(_exact(r["total_assets"], "USD"))}</td></tr>'
+                f'<tr><td>Total liabilities</td><td class="fs-math-num">{escape(_exact(r["total_liabilities"], "USD"))}</td></tr>'
+                f'<tr><td>Stockholders\' equity</td><td class="fs-math-num">{escape(_exact(r["stockholders_equity"], "USD"))}</td></tr>'
+                f'<tr class="fs-math-total"><td>Liabilities + equity</td><td class="fs-math-num">{escape(_exact(r["liabilities_and_equity"], "USD"))}</td></tr>'
+                f'<tr><td>Difference</td><td class="fs-math-num">{escape(diff_text)}</td></tr>'
+                "</table>",
+                f'<div class="fs-tip-watch">{escape(explanation)}</div>',
             ]
         )
         shown = status_text[r["status"]]
         if r["status"] == "gap":
             shown = f"Gap {format_value(r['difference'], 'money')}"
-        cells.append(f"<td>{_tip(escape(shown), body, f'{direction} fs-open-up')}</td>")
+        cells.append(f"<td>{_tip(escape(shown), body, f'{direction} fs-open-up', accent)}</td>")
     return (
         f'{_CSS}<div class="fs-doc"><table class="fs-table"><thead><tr>'
         f'<th scope="col" class="fs-label-h"></th>{header}</tr></thead><tbody>'
@@ -348,7 +430,7 @@ subtitle = (
     else "Discrete fiscal quarters · USD · most recent first"
 )
 
-with st.expander("How these numbers are built"):
+with st.expander("How these numbers are built (technical details & XBRL tags)"):
     st.markdown(
         "\n".join(
             f"- {text}"
@@ -357,6 +439,15 @@ with st.expander("How these numbers are built"):
         + "\n- Lines marked **calc** are calculated here from the reported lines; they are empty "
         "whenever an input is missing. Because only a subset of lines is extracted, the *implied* "
         "lines group together everything the company reports in between."
+    )
+    tag_rows = [
+        f"| {entry.label} | `{', '.join(entry.xbrl_concepts)}` |"
+        for entry in GLOSSARY.values()
+        if entry.xbrl_concepts
+    ]
+    st.markdown(
+        "\n**SEC XBRL concepts tried (in priority order):**\n\n"
+        "| Line | Concepts |\n|---|---|\n" + "\n".join(tag_rows)
     )
 
 tabs = st.tabs([STATEMENT_TITLES[name] for name in ("income_statement", "balance_sheet", "cash_flow")])

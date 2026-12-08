@@ -195,3 +195,9 @@ def test_glossary_covers_every_emitted_line_and_cites_extractor_concepts() -> No
             else tuple(group.synonyms)
         )
         assert entry.xbrl_concepts == expected, column
+
+    for key, entry in GLOSSARY.items():
+        assert entry.icon, key
+        assert entry.tagline, key
+        assert entry.whats_inside, key
+        assert entry.kind_badge, key
