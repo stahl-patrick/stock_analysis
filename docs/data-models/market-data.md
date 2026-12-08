@@ -27,7 +27,10 @@ requires `ALPACA_API_KEY_ID` and `ALPACA_API_SECRET_KEY`.
 
 `fetch_alpaca_daily_bars(...)` calls the multi-symbol bars endpoint (`feed=sip`, daily
 timeframe, `adjustment` `raw` or `all`) in batches of 100 symbols and reads all pages. The
-end date must be a completed America/New_York day; the scripts use yesterday. A symbol
+end date must be a completed America/New_York day; the scripts use yesterday. Because
+Alpaca's free plan rejects SIP queries within the last 15 minutes (HTTP 403), SIP `end`
+timestamps are clamped to at least 16 minutes before now (still well after US extended-hours
+close for any completed NY day). A symbol
 Alpaca rejects (HTTP 400/422) fails its whole batch, so the batch is split until the symbol
 is isolated and skipped with a warning; a symbol without bars returns none. HTTP 429 is
 retried a bounded number of times (each delay at most 30 seconds). Requests are also paced
@@ -36,6 +39,12 @@ it from `--alpaca-requests-per-minute` (default 180; Alpaca's Basic plan allows 
 historical calls per minute). Credentials are never logged. Feeds are never substituted:
 SIP rows use source `alpaca_sip`, with adjustment `raw` (unadjusted) or `all` (split- and
 dividend-adjusted).
+
+Terminal Alpaca HTTP errors include the endpoint, feed, adjustment, requested dates, symbol
+count and pagination state, plus the provider's JSON error message and numeric code when
+available. Credentials, page tokens and full request URLs are redacted; non-JSON and oversized
+responses are not logged. Rate-limit retries are logged with their delay. The same request
+diagnostics apply to corporate actions.
 
 `backfill_alpaca_daily_bars(...)` is incremental per ticker, source and basis: each ticker
 is fetched from its own latest stored bar (a one-day overlap), and tickers sharing a start

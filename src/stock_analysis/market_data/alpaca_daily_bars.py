@@ -7,7 +7,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from time import monotonic, sleep
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
@@ -38,9 +38,25 @@ class AlpacaRequestError(RuntimeError):
         super().__init__(message)
         self.status = status
 _MARKET_TIMEZONE = ZoneInfo("America/New_York")
+# Alpaca's free plan forbids querying SIP data within the last 15 minutes; use a 16-minute
+# buffer so small clock skew right after NY midnight cannot trigger HTTP 403.
+_SIP_DELAY = timedelta(minutes=16)
 # Shared across calls: callers fetch one ticker per call, so per-call pacing would not
 # limit the overall request rate.
 _last_request_at: float | None = None
+
+
+def _market_now() -> datetime:
+    return datetime.now(_MARKET_TIMEZONE)
+
+
+def _bars_end_timestamp(end: date, feed: str) -> datetime:
+    end_at = datetime.combine(end, time.max, _MARKET_TIMEZONE)
+    if feed == "sip":
+        cutoff = _market_now().replace(microsecond=0) - _SIP_DELAY
+        if end_at > cutoff:
+            end_at = cutoff
+    return end_at
 
 
 def _pace_request(min_request_interval: float) -> None:
@@ -62,6 +78,47 @@ def _get_alpaca_credentials() -> tuple[str, str]:
     return api_key, api_secret
 
 
+def _request_context(url: str) -> str:
+    parsed = urlsplit(url)
+    query = parse_qs(parsed.query)
+    fields = [f"endpoint={parsed.path}"]
+    for name in ("feed", "adjustment", "start", "end"):
+        if name in query:
+            fields.append(f"{name}={query[name][0]}")
+    if "symbols" in query:
+        fields.append(f"symbols={len(query['symbols'][0].split(','))}")
+    fields.append(f"paginated={'page_token' in query}")
+    return ", ".join(fields)
+
+
+def _error_detail(error: HTTPError, credentials: tuple[str, str], url: str) -> str:
+    try:
+        body = error.read(4097)
+    except OSError:
+        return "response body unavailable"
+    if not body:
+        return "response body empty"
+    if len(body) > 4096:
+        return "response body exceeds 4096 bytes"
+    try:
+        payload = json.loads(body)
+    except (ValueError, UnicodeDecodeError):
+        return "response body is not valid JSON"
+    if not isinstance(payload, dict) or not isinstance(payload.get("message"), str):
+        return "response has no error message"
+    message = payload["message"]
+    query = parse_qs(urlsplit(url).query)
+    secrets = (*credentials, *query.get("page_token", []), url)
+    for secret in sorted(secrets, key=len, reverse=True):
+        if secret:
+            message = message.replace(secret, "[REDACTED]")
+    message = " ".join(message.split())[:500]
+    code = payload.get("code")
+    if isinstance(code, int) and not isinstance(code, bool):
+        return f"code={code}, message={message}"
+    return f"message={message}"
+
+
 def _request_json(
     url: str,
     credentials: tuple[str, str],
@@ -79,6 +136,7 @@ def _request_json(
             "Accept": "application/json",
         },
     )
+    context = _request_context(url)
     for attempt in range(max_retries + 1):
         try:
             _pace_request(min_request_interval)
@@ -87,16 +145,27 @@ def _request_json(
         except HTTPError as error:
             status = error.code
             retry_after = error.headers.get("Retry-After") if error.headers else None
-            error.close()
             if status != 429 or attempt == max_retries:
-                raise AlpacaRequestError(f"Alpaca request failed (HTTP {status})", status) from None
+                try:
+                    detail = _error_detail(error, credentials, url)
+                finally:
+                    error.close()
+                raise AlpacaRequestError(
+                    f"Alpaca request failed (HTTP {status}; {context}; {detail})", status
+                ) from None
+            error.close()
             try:
                 delay = float(retry_after) if retry_after else float(2 ** attempt)
             except ValueError:
                 delay = float(2 ** attempt)
-            sleep(min(30.0, max(0.0, delay)))
+            delay = min(30.0, max(0.0, delay))
+            logger.warning(
+                "Alpaca request rate limited (%s); retry %d/%d in %.1f seconds",
+                context, attempt + 1, max_retries, delay,
+            )
+            sleep(delay)
         except (URLError, TimeoutError):
-            raise AlpacaRequestError("Alpaca request failed or timed out") from None
+            raise AlpacaRequestError(f"Alpaca request failed or timed out ({context})") from None
     raise AlpacaRequestError("Alpaca request failed")
 
 
@@ -236,7 +305,7 @@ def _completed_end(end_date: str | None) -> date:
     if end_date is None:
         raise ValueError("end_date must explicitly identify a completed day")
     end = date.fromisoformat(end_date)
-    if end >= datetime.now(_MARKET_TIMEZONE).date():
+    if end >= _market_now().date():
         raise ValueError("end_date must precede the current America/New_York calendar day")
     return end
 
@@ -288,14 +357,15 @@ def fetch_alpaca_daily_bars(
     """Fetch all pages between inclusive ISO dates, through a completed NY day.
 
     Uses the multi-symbol bars endpoint in batches of `symbols_per_request`. SIP is the
-    consolidated feed (Alpaca's free plan serves it for data older than 15 minutes); IEX
-    is a single exchange. Feeds are never silently substituted; keep a persisted series
-    on one feed under its own source label. A symbol Alpaca rejects (HTTP 400/422) is
-    isolated by splitting its batch and skipped with a warning; a symbol without bars
-    (e.g. OTC) simply returns none. HTTP 429 retries are bounded to max_retries (0..5),
-    each delay capped at 30 seconds. timeout is per request. Credentials are never
-    logged. min_request_interval (seconds) spaces requests, including across calls in
-    this process; 0 disables pacing.
+    consolidated feed (Alpaca's free plan serves it for data older than 15 minutes, so SIP
+    `end` timestamps are clamped to at least 16 minutes before now); IEX is a single
+    exchange. Feeds are never silently substituted; keep a persisted series on one feed
+    under its own source label. A symbol Alpaca rejects (HTTP 400/422) is isolated by
+    splitting its batch and skipped with a warning; a symbol without bars (e.g. OTC)
+    simply returns none. HTTP 429 retries are bounded to max_retries (0..5), each delay
+    capped at 30 seconds. timeout is per request. Credentials are never logged.
+    min_request_interval (seconds) spaces requests, including across calls in this
+    process; 0 disables pacing.
     """
     start = date.fromisoformat(start_date)
     end = _completed_end(end_date)
@@ -318,7 +388,7 @@ def fetch_alpaca_daily_bars(
     parameters = {
         "timeframe": "1D",
         "start": datetime.combine(start, time.min, _MARKET_TIMEZONE).isoformat(),
-        "end": datetime.combine(end, time.max, _MARKET_TIMEZONE).isoformat(),
+        "end": _bars_end_timestamp(end, feed).isoformat(),
         "adjustment": "all" if adjusted else "raw",
         "limit": "10000",
         "sort": "asc",

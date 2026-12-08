@@ -27,14 +27,14 @@ writes multiple files is not an atomic transaction across those files.
 ### Top-level scheduler (`scripts/run_schedule.py`)
 
 ```bash
-# Daily (Mon–Fri 07:00 EET in the home lab): companyfacts.zip + fundamentals + watchlist + ownership + 8-K/NT events
+# Daily (Mon–Fri 07:30 EET in the home lab): companyfacts.zip + fundamentals + watchlist + ownership + 8-K/NT events
 .venv/bin/python scripts/run_schedule.py daily
 
 # Daily with incremental Alpaca SIP bars for all companies with fundamentals, then corporate
 # actions, total returns and listing history (scripts/refresh_corporate_actions.py)
 .venv/bin/python scripts/run_schedule.py daily --alpaca
 
-# Weekly (Sun ~07:00 EET): bulk submissions + companies dimension + full daily flow
+# Weekly (Sun ~07:30 EET): bulk submissions + companies dimension + full daily flow
 .venv/bin/python scripts/run_schedule.py weekly
 
 # Resume a failed run from a specific step without re-downloading
@@ -91,11 +91,12 @@ about 4 GiB of memory. Market models use this history only before a company's fi
 
 ## 3. Recommended Home-Lab Schedule
 
-The home lab runs `daily --alpaca` Mon–Fri and `weekly --alpaca` on Sunday, both at 07:00
-EET, as systemd timers on the Docker VM that start the job image (since 2026-12-07; units,
-runner script and image tag are in the home-lab repository's `stock-analysis.md`). US prices
-for a Friday arrive with the Sunday run; Monday's run adds SEC filings but no new trading day.
-The options below are for running from a checkout instead.
+The home lab runs `daily --alpaca` Mon–Fri and `weekly --alpaca` on Sunday, both at 07:30
+EET (00:30 EST, safely past New York midnight and Alpaca's 15-minute SIP delay), as systemd
+timers on the Docker VM that start the job image (since 2026-12-07; units, runner script and
+image tag are in the home-lab repository's `stock-analysis.md`). US prices for a Friday
+arrive with the Sunday run; Monday's run adds SEC filings but no new trading day. The options
+below are for running from a checkout instead.
 
 ### Option A — systemd timers (recommended on Linux)
 
@@ -120,7 +121,7 @@ Create `/etc/systemd/system/stock-analysis-daily.timer`:
 Description=Run Stock Analysis Daily Refresh (weekdays, after the US close and SEC nightly bulk)
 
 [Timer]
-OnCalendar=Mon..Fri 07:00:00
+OnCalendar=Mon..Fri 07:30:00
 Persistent=true
 
 [Install]
@@ -128,7 +129,7 @@ WantedBy=timers.target
 ```
 
 Create `/etc/systemd/system/stock-analysis-weekly.service` (same as daily, passing `weekly`) and
-`/etc/systemd/system/stock-analysis-weekly.timer` with `OnCalendar=Sun 07:00:00`.
+`/etc/systemd/system/stock-analysis-weekly.timer` with `OnCalendar=Sun 07:30:00`.
 
 Enable and inspect logs:
 
@@ -141,11 +142,11 @@ journalctl -u stock-analysis-daily.service -n 50 --no-pager
 ### Option B — cron
 
 ```cron
-# Mon-Fri 07:00 local time: daily fundamentals + watchlist + ownership/events
-0 7 * * 1-5 cd /path/to/stock_analysis && .venv/bin/python scripts/run_schedule.py daily >> /tmp/stock_analysis_daily.log 2>&1
+# Mon-Fri 07:30 local time: daily fundamentals + watchlist + ownership/events
+30 7 * * 1-5 cd /path/to/stock_analysis && .venv/bin/python scripts/run_schedule.py daily >> /tmp/stock_analysis_daily.log 2>&1
 
-# Sun 07:00 local time: weekly company dimension + full refresh
-0 7 * * 0 cd /path/to/stock_analysis && .venv/bin/python scripts/run_schedule.py weekly >> /tmp/stock_analysis_weekly.log 2>&1
+# Sun 07:30 local time: weekly company dimension + full refresh
+30 7 * * 0 cd /path/to/stock_analysis && .venv/bin/python scripts/run_schedule.py weekly >> /tmp/stock_analysis_weekly.log 2>&1
 ```
 
 ## 4. Container deployment

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from datetime import date, datetime
 from email.message import Message
+from io import BytesIO
 from typing import Any, Self
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
@@ -480,7 +481,63 @@ def test_fetch_retries_are_bounded_and_errors_do_not_expose_secrets(
     assert not captured.out and not captured.err
 
 
-def test_fetch_recovers_after_rate_limit_and_honors_sip_feed(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_fetch_reports_alpaca_error_and_request_context_without_secrets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fake_urlopen(request: Any, **kwargs: Any) -> _Response:
+        body = json.dumps({
+            "code": 40310000,
+            "message": f"subscription does not allow recent SIP data; test-key test-secret {request.full_url}",
+        }).encode()
+        raise HTTPError(request.full_url, 403, "Forbidden", Message(), BytesIO(body))
+
+    monkeypatch.setattr(alpaca, "urlopen", fake_urlopen)
+    with pytest.raises(alpaca.AlpacaRequestError) as error:
+        fetch_alpaca_daily_bars(["AAPL", "MSFT"], "2024-01-02", "2024-01-03")
+    message = str(error.value)
+    assert error.value.status == 403
+    assert "endpoint=/v2/stocks/bars" in message
+    assert "feed=sip" in message and "adjustment=raw" in message
+    assert "start=2024-01-02T00:00:00-05:00" in message
+    assert "end=2024-01-03T23:59:59.999999-05:00" in message
+    assert "symbols=2" in message and "paginated=False" in message
+    assert "code=40310000" in message and "subscription does not allow recent SIP data" in message
+    assert "test-key" not in message and "test-secret" not in message
+    assert "symbols=AAPL" not in message
+
+
+def test_fetch_redacts_page_tokens_in_provider_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_urlopen(request: Any, **kwargs: Any) -> _Response:
+        query = parse_qs(urlsplit(request.full_url).query)
+        if "page_token" not in query:
+            return _Response({"bars": [], "next_page_token": "private-token"})
+        body = b'{"message": "invalid private-token"}'
+        raise HTTPError(request.full_url, 403, "Forbidden", Message(), BytesIO(body))
+
+    monkeypatch.setattr(alpaca, "urlopen", fake_urlopen)
+    with pytest.raises(alpaca.AlpacaRequestError) as error:
+        fetch_alpaca_daily_bars("AAPL", "2024-01-02", "2024-01-03")
+    assert "paginated=True" in str(error.value)
+    assert "private-token" not in str(error.value)
+
+
+@pytest.mark.parametrize("body", [b"not json", b"x" * 4097, b'{"detail": "unknown"}'])
+def test_fetch_handles_unusable_error_response_without_logging_raw_body(
+    monkeypatch: pytest.MonkeyPatch, body: bytes,
+) -> None:
+    def fake_urlopen(request: Any, **kwargs: Any) -> _Response:
+        raise HTTPError(request.full_url, 403, "Forbidden", Message(), BytesIO(body))
+
+    monkeypatch.setattr(alpaca, "urlopen", fake_urlopen)
+    with pytest.raises(alpaca.AlpacaRequestError, match="HTTP 403") as error:
+        fetch_alpaca_daily_bars("AAPL", "2024-01-02", "2024-01-03")
+    assert "response " in str(error.value)
+    assert "unknown" not in str(error.value)
+
+
+def test_fetch_recovers_after_rate_limit_and_honors_sip_feed(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
     attempts = 0
     delays: list[float] = []
 
@@ -498,6 +555,34 @@ def test_fetch_recovers_after_rate_limit_and_honors_sip_feed(monkeypatch: pytest
     assert attempts == 2
     assert delays == [1.0]
     assert result["close"].item() == 11
+    assert "rate limited" in caplog.text and "retry 1/3 in 1.0 seconds" in caplog.text
+
+
+def test_fetch_clamps_recent_sip_end_timestamp_past_15_minute_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    observed_ends: list[str] = []
+
+    def fake_urlopen(request: Any, **kwargs: Any) -> _Response:
+        observed_ends.append(parse_qs(urlsplit(request.full_url).query)["end"][0])
+        return _Response({"bars": []})
+
+    monkeypatch.setattr(alpaca, "urlopen", fake_urlopen)
+    monkeypatch.setattr(
+        alpaca,
+        "_market_now",
+        lambda: datetime(2026, 12, 8, 0, 7, 56, 123456, tzinfo=ZoneInfo("America/New_York")),
+    )
+
+    fetch_alpaca_daily_bars("AAPL", "2026-12-07", "2026-12-07", feed="sip")
+    fetch_alpaca_daily_bars("AAPL", "2026-12-07", "2026-12-07", feed="iex")
+    fetch_alpaca_daily_bars("AAPL", "2026-12-05", "2026-12-06", feed="sip")
+
+    assert observed_ends == [
+        "2026-12-07T23:51:56-05:00",
+        "2026-12-07T23:59:59.999999-05:00",
+        "2026-12-06T23:59:59.999999-05:00",
+    ]
 
 
 def test_fetch_paces_requests_across_calls(monkeypatch: pytest.MonkeyPatch) -> None:
