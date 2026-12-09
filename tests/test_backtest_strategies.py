@@ -71,6 +71,39 @@ def test_rebalance_panel_prevents_filing_lookahead_and_recomputes_value() -> Non
     assert panel["fcf_yield"].to_list() == pytest.approx([0.1, 0.05])
 
 
+def test_rebalance_panel_uses_raw_close_for_levels_when_prices_are_adjusted() -> None:
+    # A 4:1 split after the rebalance date: the adjusted history is 1/4 of the raw close.
+    adjusted = (
+        _prices()
+        .filter(pl.col("cik").is_not_null() & (pl.col("trade_date") == date(2024, 6, 28)))
+        .with_columns(
+            pl.lit("alpaca_sip").alias("source"),
+            pl.lit("all").alias("adjustment"),
+            pl.Series("close", [4.0, 10.0]),
+        )
+    )
+    raw = adjusted.with_columns(
+        pl.lit("raw").alias("adjustment"), pl.Series("close", [16.0, 10.0])
+    )
+
+    with pytest.raises(ValueError, match="raw_company_daily_prices"):
+        build_rebalance_panel(_features(), adjusted, rebalance_dates=[date(2024, 6, 30)])
+
+    panel = build_rebalance_panel(
+        _features(),
+        adjusted,
+        raw_company_daily_prices=raw,
+        rebalance_dates=[date(2024, 6, 30)],
+        minimum_market_cap=0.0,
+    ).sort("cik")
+
+    assert panel["cik"].to_list() == ["1", "2"]
+    assert panel["close"].to_list() == [4.0, 10.0]
+    assert panel["raw_close"].to_list() == [16.0, 10.0]
+    assert panel["market_cap"].to_list() == [1600.0, 1000.0]
+    assert panel["fcf_yield"].to_list() == pytest.approx([100.0 / 1600.0, 0.05])
+
+
 def test_forward_returns_use_last_close_within_tolerance_and_keep_missing_exits() -> None:
     panel = build_rebalance_panel(
         _features(),

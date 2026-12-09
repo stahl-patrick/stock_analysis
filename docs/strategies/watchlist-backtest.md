@@ -17,19 +17,27 @@ remaining missing inputs. QVM additionally requires FCF yield and momentum.
   Alpaca SIP history (which begins in 2016).
 - Latest feature row per CIK with `filing_date <= rebalance_date`, no more than 180 days stale.
 - Latest company close no more than 7 calendar days before rebalance.
-- Market cap and FCF yield recomputed from that rebalance close and latest known share count.
-- Pre-score universe floors: `$5` close, `$300M` market cap, `$1M` 63-session median dollar volume.
+- Market cap (`raw_close × common_shares_outstanding`) and FCF yield (`fcf_ttm / market_cap`)
+  are recomputed from the raw close of the rebalance date and the latest known share count.
+- Pre-score universe floors: `$5` raw close, `$300M` market cap, `$1M` 63-session median raw
+  dollar volume, all on the rebalance date's raw basis. Adjusted history embeds later splits
+  (on 2017-03-31 NVDA was `$2.68` adjusted vs. `$108.93` raw), which would wrongly exclude
+  names and inflate FCF yield for later winners.
 - Forward price returns at 3, 6, and 12 months use the last close within 7 calendar days before
   each target date. Missing/stale exits remain null and contribute to missing-return diagnostics.
 - Prices come from canonical `daily_prices.parquet`, explicitly selected by source and adjustment
   before applying the strict primary-company filter. The notebook selects Alpaca SIP
   split- and dividend-adjusted closes (`alpaca_sip`/`all`), marked LIMITED retrospective
-  research.
+  research. Adjusted closes are used for forward returns, momentum and the panel `close` (entry
+  price). `build_rebalance_panel` also takes `raw_company_daily_prices` (same source, raw basis,
+  same date) for the price floor, market cap, FCF yield and liquidity floor (`raw_close`
+  column); it is required when the selected basis is adjusted and raises `ValueError` otherwise.
 - Benchmarks: equal-weight eligible universe and ticker `IVV` price return on the same selected
   source/basis. Other providers, secondary stocks, and adjusted/raw variants cannot fill gaps.
 - Each panel row carries `lynch_category` / `lynch_reason` (fast grower, stalwart or
   unclassified; see [lynch-categories.md](../data-models/lynch-categories.md)), classified
-  from the same bulk basics with the stalwart `$10B` size rule at the rebalance market cap.
+  from the same bulk basics with the stalwart `$10B` size rule at the (raw-based) rebalance
+  market cap.
   It is a reporting segment only; per-category evaluation is not built yet.
 - Primary variant applies the Track B forensic veto; an unvetoed variant is diagnostic. A
   QVM-plus-MA200 diagnostic is reported separately. MA200 is not part of either score.
@@ -78,4 +86,4 @@ Alpaca rewrites adjusted history after splits and dividends, and the refresh rep
 adjusted closes reflect dividends but are not validated as total returns, and delisting returns
 are absent; the company universe is not
 reconstructed historically (only current companies with fundamentals are priced); and the SEC
-bulk panel can contain later restatements. Results are comparative research only, not an investable performance claim.
+bulk panel can contain later restatements. Share counts come from the latest filing (period end), so a split between period end and the rebalance date can still misalign market cap. Results are comparative research only, not an investable performance claim.

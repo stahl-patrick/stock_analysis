@@ -22,10 +22,23 @@ def _quarter_ends(start: date, end: date) -> list[date]:
     return results
 
 
+def _single_basis(prices: pl.DataFrame) -> tuple[str | None, str | None]:
+    values: list[str | None] = []
+    for column in ("source", "adjustment"):
+        if column not in prices.columns:
+            values.append(None)
+            continue
+        if prices[column].null_count() or prices[column].n_unique() != 1:
+            raise ValueError("select one source and adjustment basis before building the panel")
+        values.append(prices[column][0])
+    return values[0], values[1]
+
+
 def build_rebalance_panel(
     features: pl.DataFrame,
     company_daily_prices: pl.DataFrame,
     *,
+    raw_company_daily_prices: pl.DataFrame | None = None,
     rebalance_dates: list[date] | None = None,
     start_date: date = date(2010, 3, 31),
     maximum_filing_age_days: int = 180,
@@ -36,6 +49,12 @@ def build_rebalance_panel(
     stalwart_minimum_market_cap: float = STALWART_MINIMUM_MARKET_CAP,
 ) -> pl.DataFrame:
     """Align filing/price dates for retrospective research on a selected company series.
+
+    `close` stays on the selected basis and is the entry price for forward returns. When
+    the selected basis is adjusted, `raw_company_daily_prices` (the same source on the
+    `raw` basis) is required: adjusted history embeds later splits and dividends, so the
+    price floor, market cap, FCF yield, and liquidity use the raw close of the same date
+    (`raw_close`) instead.
 
     When `features` carries `lynch_fundamental_category`, adds `lynch_category` and
     `lynch_reason` using the rebalance-date market cap for the stalwart size rule.
@@ -68,11 +87,34 @@ def build_rebalance_panel(
         pl.struct("cik", "trade_date").is_duplicated().any()
     ).item():
         raise ValueError("company_daily_prices must contain one row per (cik, trade_date)")
-    for column in ("source", "adjustment"):
-        if column in company_daily_prices.columns and (
-            company_daily_prices[column].null_count() or company_daily_prices[column].n_unique() != 1
-        ):
-            raise ValueError("select one source and adjustment basis before building the panel")
+    source, adjustment = _single_basis(company_daily_prices)
+    raw_prices: pl.DataFrame | None = None
+    if raw_company_daily_prices is not None:
+        missing_raw = {"cik", "trade_date", "close", "median_dollar_volume_63d"} - set(
+            raw_company_daily_prices.columns
+        )
+        if missing_raw:
+            raise ValueError(
+                f"raw_company_daily_prices is missing required columns: {sorted(missing_raw)}"
+            )
+        raw_source, raw_adjustment = _single_basis(raw_company_daily_prices)
+        if raw_adjustment != "raw" or raw_source != source:
+            raise ValueError("raw_company_daily_prices must be the selected source on the raw basis")
+        if raw_company_daily_prices.select(
+            pl.struct("cik", "trade_date").is_duplicated().any()
+        ).item():
+            raise ValueError("raw_company_daily_prices must contain one row per (cik, trade_date)")
+        raw_prices = raw_company_daily_prices.select(
+            "cik",
+            "trade_date",
+            pl.col("close").alias("raw_close"),
+            pl.col("median_dollar_volume_63d").alias("raw_median_dollar_volume_63d"),
+        )
+    elif adjustment not in (None, "raw", "unknown"):
+        raise ValueError(
+            "adjusted prices embed later splits and dividends; pass raw_company_daily_prices "
+            "for the price floor, market cap, and FCF yield"
+        )
 
     if rebalance_dates is None:
         last_price_date = company_daily_prices["trade_date"].max()
@@ -121,7 +163,14 @@ def build_rebalance_panel(
         )
         if latest_features.is_empty() or latest_prices.is_empty():
             continue
-        market_cap = pl.col("close") * pl.col("common_shares_outstanding")
+        if raw_prices is not None:
+            latest_prices = latest_prices.join(raw_prices, on=["cik", "trade_date"], how="left")
+            level_close = pl.col("raw_close")
+            liquidity = pl.col("raw_median_dollar_volume_63d")
+        else:
+            level_close = pl.col("close")
+            liquidity = pl.col("median_dollar_volume_63d")
+        market_cap = level_close * pl.col("common_shares_outstanding")
         panel = (
             latest_features.join(latest_prices, on="cik", how="inner")
             .with_columns(
@@ -133,12 +182,9 @@ def build_rebalance_panel(
                 .alias("fcf_yield"),
             )
             .filter(
-                (pl.col("close") >= minimum_price)
+                (level_close >= minimum_price)
                 & (pl.col("market_cap") >= minimum_market_cap)
-                & (
-                    pl.col("median_dollar_volume_63d")
-                    >= minimum_median_dollar_volume
-                )
+                & (liquidity >= minimum_median_dollar_volume)
             )
         )
         if "lynch_fundamental_category" in panel.columns:
