@@ -535,7 +535,7 @@ def _decide_strategy_buys(
     state: pl.DataFrame,
     decisions: pl.DataFrame,
 ) -> list[_Order]:
-    """Return buy orders for the next open following policy.new_money (new, add or wait).
+    """Return buy orders for the next open following policy.new_money (new, add, wait or top).
 
     `cash_available` is cash net of budgets already reserved, so the simulator clips the
     returned budgets in order to what the portfolio can still pay. `selling` holds the
@@ -557,8 +557,11 @@ def _decide_strategy_buys(
     - wait: every session, only opportunity_active companies, in ranking order; held companies
       get headroom L - value, new ones headroom L while holdings stay below max_holdings. Several
       orders are allowed while cash lasts.
+    - top: contribution sessions only; up to top_n orders for the highest-ranked companies with
+      headroom (held: L - value; new: L while holdings stay below max_holdings), each budget
+      at most cash / top_n. Unaffordable companies are skipped for the next in rank.
     """
-    if state.is_empty() or policy.new_money not in ("new", "add", "wait"):
+    if state.is_empty() or policy.new_money not in ("new", "add", "wait", "top"):
         return []
     limit = max(policy.max_weight * portfolio_value, policy.minimum_purchase)
     candidates = (
@@ -579,11 +582,14 @@ def _decide_strategy_buys(
     def buy(row: dict[str, Any], budget: float, reason: str) -> _Order:
         return _Order(session, row["cik"], row["ticker"], "buy", budget, reason)
 
+    def percentile_text(value: float | None) -> str:
+        return "n/a" if value is None else f"{value:.2f}"
+
     def new_position() -> list[_Order]:
         budget = min(cash_available, limit)
         for row in candidates:
             if row["cik"] not in holdings and affordable(row, budget):
-                reason = f"new: highest-ranked buyable, score percentile {row['score_percentile']:.2f}"
+                reason = f"new: highest-ranked buyable, score percentile {percentile_text(row['score_percentile'])}"
                 return [buy(row, budget, reason)]
         return []
 
@@ -624,6 +630,26 @@ def _decide_strategy_buys(
 
     if not contributed:
         return []
+    if policy.new_money == "top":
+        orders = []
+        share = cash_available / policy.top_n
+        new_count = 0
+        for row in candidates:
+            if len(orders) == policy.top_n:
+                break
+            is_held = row["cik"] in holdings
+            if not is_held and len(holdings) + new_count >= policy.max_holdings:
+                continue
+            budget = min(share, limit - values.get(row["cik"], 0.0) if is_held else limit)
+            if not affordable(row, budget):
+                continue
+            reason = (
+                f"top{policy.top_n}: pick {len(orders) + 1}, "
+                f"score percentile {percentile_text(row['score_percentile'])}"
+            )
+            orders.append(buy(row, budget, reason))
+            new_count += not is_held
+        return orders
     if policy.new_money == "new" and len(holdings) < policy.max_holdings:
         return new_position()
     return add_position()

@@ -298,6 +298,32 @@ def test_new_at_max_holdings_adds_instead() -> None:
     assert result.orders["reason"].str.starts_with("add: smallest holding").to_list() == [False, True, True]
 
 
+@pytest.mark.parametrize("new_money", ["new", "add", "top"])
+def test_buyable_null_percentiles_sort_last_and_execute_with_na_reason(new_money: str) -> None:
+    state = _state(
+        [(D1, "C", None, True), (D1, "A", None, True), (D1, "B", 0.95, True), (D3, "A", None, True)]
+    )
+    policy = _strategy(new_money, max_weight=1.0, minimum_purchase=300.0, order_fee=1.0)
+    result = _simulate(policy, _world(days=DAYS[:4]), state)
+
+    if new_money == "top":
+        assert _placed(result) == [(D1, "B"), (D1, "A"), (D1, "C"), (D3, "A")]
+        assert result.orders["reason"].to_list() == [
+            "top3: pick 1, score percentile 0.95",
+            "top3: pick 2, score percentile n/a",
+            "top3: pick 3, score percentile n/a",
+            "top3: pick 1, score percentile n/a",
+        ]
+    else:
+        assert _placed(result) == [(D1, "B"), (D3, "A")]
+        assert result.orders["reason"].to_list() == [
+            "new: highest-ranked buyable, score percentile 0.95",
+            "new: highest-ranked buyable, score percentile n/a",
+        ]
+    assert result.orders["status"].to_list() == ["filled"] * result.orders.height
+    assert result.orders["quantity"].min() > 0
+
+
 def test_add_tops_up_smallest_buyable_holding_and_falls_back_to_new() -> None:
     state = _state(
         [(D1, "A", 0.90, True), (D3, "B", 0.80, True)]
@@ -381,6 +407,36 @@ def test_wait_skips_budget_below_minimum_purchase() -> None:
     )
 
     assert [(o.instrument_id, o.budget) for o in orders] == [("B", 5_000.0)]
+
+
+def test_top_splits_contribution_across_top_ranked_names_with_headroom() -> None:
+    state = _state(
+        [(D1, "A", 0.99, True), (D1, "B", 0.97, True), (D1, "C", 0.95, True, False, 400.0)]
+        + [(D1, "D", 0.93, True), (D1, "E", 0.91, True)]
+    )
+    policy = _strategy("top", max_holdings=3, minimum_purchase=300.0, order_fee=1.0)
+
+    def buys(holdings: dict[str, float], values: dict[str, float], contributed: bool = True) -> list[tuple]:
+        orders = simulation_module._decide_strategy_buys(
+            policy,
+            D1,
+            holdings=holdings,
+            values=values,
+            portfolio_value=10_000.0,
+            cash_available=1_200.0,
+            contributed=contributed,
+            selling=set(),
+            state=state,
+            decisions=_decisions([]),
+        )
+        return [(o.instrument_id, o.budget) for o in orders]
+
+    # C cannot afford one share from a 400 budget; E is not reached.
+    assert buys({}, {}) == [("A", 400.0), ("B", 400.0), ("D", 400.0)]
+    # A is at its 1,000 limit, B has 350 headroom; at max_holdings only held names are topped up.
+    held = buys({"A": 20.0, "B": 13.0, "X": 1.0}, {"A": 1_000.0, "B": 650.0, "X": 50.0})
+    assert held == [("B", 350.0)]
+    assert buys({}, {}, contributed=False) == []
 
 
 def test_unaffordable_candidate_is_skipped_for_the_next_one() -> None:
