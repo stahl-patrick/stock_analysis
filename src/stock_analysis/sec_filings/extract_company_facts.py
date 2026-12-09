@@ -189,13 +189,14 @@ def extract_company_facts(
 
     facts: dict[str, NumericFact] = {}
     extraction_errors: dict[str, str] = {}
+    shares_source: str | None = None
 
     for fact_name, spec in company_facts_schema.items():
         concepts = _concept_candidates_from_standard_names(
             standard_names=list(spec["standard_names"]),
             fallback_concepts=list(spec["fallback_concepts"]),
         )
-        value = _extract_quarterly_fact_value(
+        value, source = _extract_quarterly_fact_value(
             xb=xb,
             concept_candidates=concepts,
             filing_period_end=filing_period_end,
@@ -203,6 +204,8 @@ def extract_company_facts(
             is_annual=is_annual,
         )
         facts[fact_name] = value
+        if fact_name == "common_shares_outstanding":
+            shares_source = source
         if value is None:
             extraction_errors[fact_name] = "No matching fact found for the filing period."
 
@@ -240,6 +243,7 @@ def extract_company_facts(
         facts=facts,
         extraction_errors=extraction_errors,
         has_xbrl_financials=financials is not None,
+        shares_source=shares_source,
     )
 
 
@@ -313,9 +317,9 @@ def _extract_quarterly_fact_value(
     filing_period_end: str | None,
     value_period_type: str,
     is_annual: bool,
-) -> NumericFact:
+) -> tuple[NumericFact, str | None]:
     if xb is None or not filing_period_end:
-        return None
+        return None, None
 
     for concept_name in concept_candidates:
         try:
@@ -352,6 +356,6 @@ def _extract_quarterly_fact_value(
 
         numeric = df["numeric_value"].dropna()
         if len(numeric) > 0:
-            return float(numeric.iloc[0])
+            return float(numeric.iloc[0]), concept_name
 
-    return None
+    return None, None

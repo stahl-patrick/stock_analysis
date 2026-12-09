@@ -28,6 +28,7 @@ class CompanyFacts:
     extraction_errors: dict[str, str]
     has_xbrl_financials: bool
     extracted_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    shares_source: str | None = None
 
     def as_flat_record(self) -> dict[str, Any]:
         record: dict[str, Any] = {
@@ -46,6 +47,7 @@ class CompanyFacts:
             "fiscal_year_end_month": self.fiscal_year_end_month,
             "fiscal_year_end_day": self.fiscal_year_end_day,
             "has_xbrl_financials": self.has_xbrl_financials,
+            "shares_source": self.shares_source,
             "extracted_at": self.extracted_at,
             "extraction_errors_json": json.dumps(self.extraction_errors, ensure_ascii=False, sort_keys=True),
         }

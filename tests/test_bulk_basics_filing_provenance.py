@@ -176,3 +176,99 @@ def test_bulk_basics_keep_the_latest_contiguous_run_after_a_gap(tmp_path: Path) 
     assert pl.read_parquet(summary.output_path)["period_end"].to_list() == [
         date(2022, 9, 30), date(2022, 12, 31), date(2023, 3, 31), date(2023, 6, 30),
     ]
+
+
+def test_bulk_basics_resolve_share_count_fallbacks_in_order(tmp_path: Path) -> None:
+    quarters = [
+        ("2023-01-01", "2023-03-31", "2023-05-05", "Q1", "A1"),
+        ("2023-04-01", "2023-06-30", "2023-08-04", "Q2", "A2"),
+        ("2023-07-01", "2023-09-30", "2023-11-03", "Q3", "A3"),
+        ("2023-10-01", "2023-12-31", "2024-02-20", "FY", "A4"),
+        ("2024-01-01", "2024-03-31", "2024-05-03", "Q1", "A5"),
+    ]
+    facts = {
+        concept: [
+            _fact(start, end, 100 + i, accession, 2023, period, "10-K" if period == "FY" else "10-Q", filed)
+            for i, (start, end, filed, period, accession) in enumerate(quarters)
+        ]
+        for concept in _CONCEPTS.values()
+    }
+    facts["CommonStockSharesOutstanding"] = [
+        {
+            "end": "2023-03-31", "val": shares, "accn": "A1", "fy": 2023,
+            "fp": "Q1", "form": "10-Q", "filed": "2023-05-05",
+        }
+        for shares in (40_000_000, 50_000_000)
+    ]
+    facts["EntityCommonStockSharesOutstanding"] = [
+        {
+            "end": "2023-08-05", "val": shares, "accn": "A2", "fy": 2023,
+            "fp": "Q2", "form": "10-Q", "filed": "2023-08-04",
+        }
+        for shares in (100_000_000, 150_000_000)
+    ]
+    facts["WeightedAverageNumberOfDilutedSharesOutstanding"] = [
+        {
+            "start": "2023-10-01", "end": "2023-12-31", "val": 220_000_000,
+            "accn": "A4", "fy": 2023, "fp": "FY", "form": "10-K", "filed": "2024-02-20",
+        }
+    ]
+    payload = {
+        "cik": 7654321,
+        "facts": {
+            "us-gaap": {
+                concept: {"label": concept, "units": {
+                    "shares" if "Shares" in concept or concept == "CommonStockSharesOutstanding"
+                    else "USD": records
+                }}
+                for concept, records in facts.items()
+                if concept != "EntityCommonStockSharesOutstanding"
+            },
+            "dei": {
+                "EntityCommonStockSharesOutstanding": {
+                    "label": "EntityCommonStockSharesOutstanding",
+                    "units": {"shares": facts["EntityCommonStockSharesOutstanding"]},
+                }
+            },
+        },
+    }
+    source_directory = tmp_path / "companyfacts"
+    source_directory.mkdir()
+    (source_directory / "CIK0007654321.json").write_text(json.dumps(payload))
+
+    summary = extract_bulk_company_basics(
+        source_directory, tmp_path / "basics.parquet", publicly_traded_only=False
+    )
+    rows = pl.read_parquet(summary.output_path).select(
+        "period_end", "common_shares_outstanding", "shares_source"
+    ).to_dicts()
+
+    assert rows == [
+        {
+            "period_end": date(2023, 3, 31),
+            "common_shares_outstanding": 90_000_000,
+            "shares_source": "us-gaap:CommonStockSharesOutstanding",
+        },
+        {
+            "period_end": date(2023, 6, 30),
+            "common_shares_outstanding": 250_000_000,
+            "shares_source": "dei:EntityCommonStockSharesOutstanding",
+        },
+        {
+            "period_end": date(2023, 9, 30),
+            "common_shares_outstanding": 250_000_000,
+            "shares_source": "carry_forward",
+        },
+        {
+            "period_end": date(2023, 12, 31),
+            "common_shares_outstanding": 220_000_000,
+            "shares_source": (
+                "weighted_average_diluted:us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding"
+            ),
+        },
+        {
+            "period_end": date(2024, 3, 31),
+            "common_shares_outstanding": None,
+            "shares_source": None,
+        },
+    ]

@@ -52,6 +52,11 @@ _INSTANT_METRICS = (
     "property_plant_equipment",
     "common_shares_outstanding",
 )
+_WEIGHTED_AVERAGE_DILUTED_SHARES = (
+    "WeightedAverageNumberOfDilutedSharesOutstanding",
+    "WeightedAverageNumberOfSharesOutstandingDiluted",
+    "WeightedAverageNumberOfShareOutstandingBasicAndDiluted",
+)
 _MIN_COMMON_QUARTERS = 4
 # Look-back for deciding whether two synonym tags are aliases around a missing quarter.
 _ALIAS_WINDOW_DAYS = 450
@@ -104,6 +109,7 @@ _BASICS_SCHEMA = pa.schema(
         ("retained_earnings", pa.float64()),
         ("property_plant_equipment", pa.float64()),
         ("common_shares_outstanding", pa.float64()),
+        ("shares_source", pa.string()),
     ]
 )
 
@@ -296,13 +302,27 @@ def _extract_company_basics_rows(
             payload,
             metric_concepts[metric],
             set(common_dates),
-            allowed_units={"shares"} if metric == "common_shares_outstanding" else {"USD"},
+            allowed_units={"USD"},
         )
         for metric in _INSTANT_METRICS
+        if metric != "common_shares_outstanding"
     }
 
     fiscal_year_end_month = _fiscal_year_end_month(payload, metric_concepts["revenue"])
     cik = str(payload.get("cik", "")).zfill(10)
+    provenance_by_period: dict[date, FinancialFact] = {}
+    for period_end in common_dates:
+        first_reports = [first_reported[metric].get(period_end) for metric in _FLOW_METRICS]
+        provenance_by_period[period_end] = max(
+            (fact for fact in first_reports if fact is not None),
+            key=_report_order,
+            default=quarterized["revenue"][period_end],
+        )
+    shares_by_period = _resolve_common_shares_outstanding(
+        payload,
+        metric_concepts["common_shares_outstanding"],
+        provenance_by_period,
+    )
     rows: list[dict[str, Any]] = []
 
     for period_end in common_dates:
@@ -315,12 +335,7 @@ def _extract_company_basics_rows(
         # first reports. Values are the latest reported ones, so a later restatement
         # changes the value but not this date.
         revenue_fact = quarterized["revenue"][period_end]
-        first_reports = [first_reported[metric].get(period_end) for metric in _FLOW_METRICS]
-        provenance = max(
-            (fact for fact in first_reports if fact is not None),
-            key=_report_order,
-            default=revenue_fact,
-        )
+        provenance = provenance_by_period[period_end]
 
         total_assets = instant_values["total_assets"].get(period_end)
         total_liabilities = instant_values["total_liabilities"].get(period_end)
@@ -365,7 +380,8 @@ def _extract_company_basics_rows(
                 "long_term_debt": instant_values["long_term_debt"].get(period_end),
                 "retained_earnings": instant_values["retained_earnings"].get(period_end),
                 "property_plant_equipment": instant_values["property_plant_equipment"].get(period_end),
-                "common_shares_outstanding": instant_values["common_shares_outstanding"].get(period_end),
+                "common_shares_outstanding": shares_by_period[period_end][0],
+                "shares_source": shares_by_period[period_end][1],
             }
         )
 
@@ -547,6 +563,117 @@ def _align_instant_metric(
         for period_end, (_, fact) in best.items()
         if (value := fact.numeric_value) is not None
     }
+
+
+def _resolve_common_shares_outstanding(
+    payload: dict[str, Any],
+    common_share_concepts: list[str],
+    provenance_by_period: dict[date, FinancialFact],
+) -> dict[date, tuple[float | None, str | None]]:
+    """Resolve point-in-time shares, then filing-cover, carry-forward and diluted fallbacks."""
+    facts_by_taxonomy = payload.get("facts", {})
+    direct_candidates: dict[date, list[tuple[int, FinancialFact]]] = {}
+    for priority, concept in enumerate(common_share_concepts):
+        for fact in _read_concept_facts(facts_by_taxonomy, concept, allowed_units={"shares"}):
+            if fact.period_type != "instant" or fact.numeric_value <= 0:
+                continue
+            direct_candidates.setdefault(fact.period_end, []).append((priority, fact))
+
+    direct: dict[date, tuple[float, str]] = {}
+    for period_end, candidates in direct_candidates.items():
+        priority, selected = max(
+            candidates,
+            key=lambda item: (item[1].filing_date or date.min, -item[0]),
+        )
+        accession = _normalize_accession(selected.accession)
+        filing_facts = [
+            fact for candidate_priority, fact in candidates
+            if candidate_priority == priority
+            and accession
+            and _normalize_accession(fact.accession) == accession
+        ]
+        if not filing_facts:
+            filing_facts = [selected]
+        # Multiple distinct cover facts in one filing can represent separate share classes.
+        direct[period_end] = (
+            sum({fact.numeric_value for fact in filing_facts}),
+            selected.concept,
+        )
+
+    dei_facts = [
+        fact
+        for fact in _read_concept_facts(
+            facts_by_taxonomy,
+            "EntityCommonStockSharesOutstanding",
+            allowed_units={"shares"},
+        )
+        if fact.taxonomy == "dei" and fact.period_type == "instant" and fact.numeric_value > 0
+    ]
+    diluted_facts = [
+        fact
+        for concept in _WEIGHTED_AVERAGE_DILUTED_SHARES
+        for fact in _read_concept_facts(facts_by_taxonomy, concept, allowed_units={"shares"})
+        if fact.period_type == "duration" and fact.numeric_value > 0
+    ]
+
+    resolved: dict[date, tuple[float | None, str | None]] = {}
+    last_reported: tuple[date, float] | None = None
+    for period_end in sorted(provenance_by_period):
+        direct_fact = direct.get(period_end)
+        if direct_fact is not None:
+            value, source = direct_fact
+            last_reported = (period_end, value)
+        else:
+            accession = _normalize_accession(provenance_by_period[period_end].accession)
+            matching_dei = [
+                fact for fact in dei_facts
+                if accession and _normalize_accession(fact.accession) == accession
+            ]
+            if matching_dei:
+                cover_date = max(fact.period_end for fact in matching_dei)
+                # SEC Company Facts may include the same cover-page fact more than once.
+                # Deduplicate identical values while summing distinct class counts.
+                class_counts = {
+                    fact.numeric_value for fact in matching_dei if fact.period_end == cover_date
+                }
+                value = sum(class_counts)
+                source = "dei:EntityCommonStockSharesOutstanding"
+                last_reported = (period_end, value)
+            elif (
+                last_reported is not None
+                and 60 <= (period_end - last_reported[0]).days <= 130
+            ):
+                value, source = last_reported[1], "carry_forward"
+            else:
+                matching_diluted = [
+                    fact for fact in diluted_facts if fact.period_end == period_end
+                ]
+                if matching_diluted:
+                    quarter_facts = [
+                        fact for fact in matching_diluted
+                        if fact.period_start is not None
+                        and 60 <= (period_end - fact.period_start).days <= 130
+                    ]
+                    candidates = quarter_facts or matching_diluted
+                    fact = min(
+                        candidates,
+                        key=lambda candidate: (
+                            (period_end - candidate.period_start).days
+                            if candidate.period_start is not None else float("inf"),
+                            -((candidate.filing_date or date.min).toordinal()),
+                            candidate.concept,
+                        ),
+                    )
+                    value, source = fact.numeric_value, f"weighted_average_diluted:{fact.concept}"
+                else:
+                    value, source = None, None
+        resolved[period_end] = (value, source)
+
+    return resolved
+
+
+def _normalize_accession(accession: str) -> str:
+    return accession.replace("-", "")
 
 
 def _read_concept_facts(

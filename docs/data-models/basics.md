@@ -84,7 +84,8 @@ Unadjusted balance-sheet values at `period_end`.
 | Attribute | Notes |
 |---|---|
 | `total_assets`, `total_liabilities`, `stockholders_equity` | Core balance-sheet metrics. |
-| `total_current_assets`, `total_current_liabilities`, `accounts_receivable`, `inventory`, `goodwill`, `long_term_debt`, `retained_earnings`, `property_plant_equipment`, `common_shares_outstanding` | Added for Track A/B features. Same best-effort `None` caveat as the extra flow metrics. |
+| `total_current_assets`, `total_current_liabilities`, `accounts_receivable`, `inventory`, `goodwill`, `long_term_debt`, `retained_earnings`, `property_plant_equipment`, `common_shares_outstanding` | Added for Track A/B features. `common_shares_outstanding` uses the reported instant fact, then a cover-page DEI count from the period-reporting filing, a one-quarter carry-forward, and weighted-average diluted shares as the final fallback. Same best-effort `None` caveat as the extra flow metrics. |
+| `shares_source` | Source of `common_shares_outstanding`: the selected XBRL tag, `dei:EntityCommonStockSharesOutstanding`, `carry_forward`, or `weighted_average_diluted:<tag>`. The DEI fallback is matched by accession because its cover-page date can be after `period_end`; distinct class counts in the same filing are summed. |
 
 ## Sector gate flags
 
