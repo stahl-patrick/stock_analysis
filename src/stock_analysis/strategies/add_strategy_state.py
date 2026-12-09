@@ -25,7 +25,8 @@ def add_strategy_state(
     thesis is hysteretic: it turns on at the entry threshold and off on a confirmed exit or an
     `exit_veto`, and both of those dominate a simultaneous entry signal. `forensic_veto` (any red
     flag) still blocks entry, opportunities and `buyable`; `exit_veto` is narrower when the
-    definition sets `exit_veto_flag_columns`.
+    definition sets `exit_veto_flag_columns`. The 200-day trend gate (when required) and an
+    `entry_gate` column (when present) block entry and buying but never force an exit.
     """
     required = set(_REQUIRED_COLUMNS)
     if definition.exit_veto_flag_columns is not None:
@@ -52,6 +53,12 @@ def add_strategy_state(
         if definition.require_above_moving_average_200d
         else pl.lit(True)
     )
+    # Growth entry gates (revenue growth, positive OCF); absent for Quality/QVM.
+    entry_gate = (
+        pl.col("entry_gate").fill_null(False)
+        if "entry_gate" in session_scores.columns
+        else pl.lit(True)
+    )
 
     if definition.exit_trigger == "session":
         is_evaluated = score.is_not_null()
@@ -69,7 +76,7 @@ def add_strategy_state(
     return (
         session_scores.sort("cik", "as_of_date")
         .with_columns(
-            ((score >= definition.enter_percentile) & ~veto & uptrend)
+            ((score >= definition.enter_percentile) & ~veto & uptrend & entry_gate)
             .fill_null(False)
             .alias("qualifies_enter"),
             (score < definition.exit_percentile).alias("below_exit"),
@@ -105,7 +112,7 @@ def add_strategy_state(
             (pl.col("thesis_active").cast(pl.UInt32).cum_sum().over("cik") > 0).alias(
                 "ever_active"
             ),
-            (pl.col("thesis_active") & ~veto).alias("buyable"),
+            (pl.col("thesis_active") & ~veto & uptrend & entry_gate).fill_null(False).alias("buyable"),
             (
                 pl.col("thesis_active")
                 & ~veto
@@ -113,6 +120,7 @@ def add_strategy_state(
                 & pl.col("fcf_yield_p80_3y").is_not_null()
                 & (pl.col("fcf_yield") >= pl.col("fcf_yield_p80_3y"))
                 & uptrend
+                & entry_gate
             )
             .fill_null(False)
             .alias("opportunity_active"),

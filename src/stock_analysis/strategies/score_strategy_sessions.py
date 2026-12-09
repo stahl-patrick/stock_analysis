@@ -9,8 +9,11 @@ from stock_analysis.strategies.strategy_definitions import StrategyDefinition
 from stock_analysis.watchlist.score_watchlist_strategies import (
     QUALITY_WEIGHTS,
     QVM_BLOCK_WEIGHTS,
+    _percentile_rank,
     add_strategy_scores,
 )
+
+_MOMENTUM = "momentum_12_1_price_return"
 
 _OUTPUT_COLUMNS = [
     "strategy_id",
@@ -40,6 +43,61 @@ _OUTPUT_COLUMNS = [
     "red_flags",
     "red_flag_count",
 ]
+_GROWTH_OUTPUT_COLUMNS = ["revenue_trend_rolling_12_months", "operating_cash_flow_ttm", "entry_gate"]
+
+
+def _growth_required_features(definition: StrategyDefinition) -> set[str]:
+    required = {
+        *(column for column in definition.growth_weights or {} if column != _MOMENTUM),
+        *definition.red_flag_columns,
+    }
+    if definition.minimum_revenue_growth is not None:
+        required.add("revenue_trend_rolling_12_months")
+    if definition.require_positive_operating_cash_flow:
+        required.add("operating_cash_flow_ttm")
+    return required
+
+
+def _add_growth_scores(definition: StrategyDefinition, frame: pl.DataFrame) -> pl.DataFrame:
+    """Score S10 growth: weighted sector/date percentile ranks, red flags and entry gates."""
+    weights = dict(definition.growth_weights or {})
+    fundamentals = [column for column in weights if column != _MOMENTUM]
+    scored = frame.with_columns(pl.col("sector").fill_null("Unknown"))
+    scored = scored.with_columns(
+        *[_percentile_rank(column).alias(f"{column}_percentile") for column in weights]
+    )
+    active_flags = pl.concat_list(
+        [
+            pl.when(pl.col(flag).fill_null(False))
+            .then(pl.lit(flag))
+            .otherwise(pl.lit(None, dtype=pl.String))
+            for flag in definition.red_flag_columns
+        ]
+    ).list.drop_nulls()
+    entry_gate = pl.lit(True)
+    if definition.minimum_revenue_growth is not None:
+        entry_gate = entry_gate & (
+            pl.col("revenue_trend_rolling_12_months") >= definition.minimum_revenue_growth
+        )
+    if definition.require_positive_operating_cash_flow:
+        entry_gate = entry_gate & (pl.col("operating_cash_flow_ttm") > 0)
+    fundamental_count = pl.sum_horizontal(
+        [pl.col(column).is_not_null().cast(pl.Int8) for column in fundamentals]
+    )
+    return scored.with_columns(
+        pl.lit(definition.strategy_id).alias("strategy"),
+        pl.sum_horizontal(
+            [pl.col(f"{column}_percentile") * weight for column, weight in weights.items()]
+        ).alias("watchlist_score"),
+        (
+            (fundamental_count >= definition.minimum_quality_inputs)
+            & pl.col(_MOMENTUM).is_not_null()
+        ).alias("strategy_eligible"),
+        active_flags.list.join(", ").alias("red_flags"),
+        active_flags.list.len().alias("red_flag_count"),
+        (active_flags.list.len() > 0).alias("forensic_veto"),
+        entry_gate.fill_null(False).alias("entry_gate"),
+    )
 
 
 def _validate_prices(
@@ -67,8 +125,11 @@ def score_strategy_sessions(
     This is LIMITED retrospective research: the company universe is today's and the bulk
     fundamentals are restated. Price floor, market cap, FCF yield and liquidity use the raw
     close of the session; returns, momentum and the 200-day trend flag come from the adjusted
-    series of the same source.
+    series of the same source. `growth` definitions add an `entry_gate` column.
     """
+    if definition.strategy_id not in ("quality", "qvm", "growth"):
+        raise ValueError(f"Unknown strategy_id: {definition.strategy_id!r}")
+    is_growth = definition.strategy_id == "growth"
     required_features = {
         "cik",
         "sector",
@@ -76,16 +137,15 @@ def score_strategy_sessions(
         "filing_date",
         "common_shares_outstanding",
         "fcf_ttm",
-        *QUALITY_WEIGHTS,
+        *(_growth_required_features(definition) if is_growth else QUALITY_WEIGHTS),
     }
     missing = required_features - set(features.columns)
     if missing:
         raise ValueError(f"features is missing required columns: {sorted(missing)}")
-    source, _ = _validate_prices(
-        company_daily_prices,
-        "company_daily_prices",
-        {"cik", "trade_date", "close", "momentum_12_1_price_return"},
-    )
+    required_adjusted = {"cik", "trade_date", "close", _MOMENTUM}
+    if definition.require_above_moving_average_200d:
+        required_adjusted.add("above_moving_average_200d")
+    source, _ = _validate_prices(company_daily_prices, "company_daily_prices", required_adjusted)
     raw_source, raw_adjustment = _validate_prices(
         raw_company_daily_prices,
         "raw_company_daily_prices",
@@ -93,11 +153,12 @@ def score_strategy_sessions(
     )
     if raw_adjustment != "raw" or raw_source != source:
         raise ValueError("raw_company_daily_prices must be the selected source on the raw basis")
-    if definition.strategy_id not in ("quality", "qvm"):
-        raise ValueError(f"Unknown strategy_id: {definition.strategy_id!r}")
-    if dict(definition.quality_weights) != QUALITY_WEIGHTS or (
-        definition.block_weights is not None
-        and dict(definition.block_weights) != QVM_BLOCK_WEIGHTS
+    if not is_growth and (
+        dict(definition.quality_weights) != QUALITY_WEIGHTS
+        or (
+            definition.block_weights is not None
+            and dict(definition.block_weights) != QVM_BLOCK_WEIGHTS
+        )
     ):
         raise NotImplementedError(
             "add_strategy_scores only implements the v1 quality and block weights"
@@ -186,8 +247,13 @@ def score_strategy_sessions(
     )
 
     scored = (
-        add_strategy_scores(sessions.with_columns(pl.col("trade_date").alias("strategy_date")))
-        .filter(pl.col("strategy") == definition.strategy_id)
+        (
+            _add_growth_scores(definition, sessions.with_columns(pl.col("trade_date").alias("strategy_date")))
+            if is_growth
+            else add_strategy_scores(
+                sessions.with_columns(pl.col("trade_date").alias("strategy_date"))
+            ).filter(pl.col("strategy") == definition.strategy_id)
+        )
         .with_columns(
             pl.lit(definition.strategy_id).alias("strategy_id"),
             pl.lit(definition.version).alias("version"),
@@ -209,5 +275,6 @@ def score_strategy_sessions(
         for column in scored.columns
         if column.endswith("_percentile") and column != "score_percentile"
     ]
-    columns = [column for column in _OUTPUT_COLUMNS if column in scored.columns]
+    output_columns = [*_OUTPUT_COLUMNS, *(_GROWTH_OUTPUT_COLUMNS if is_growth else [])]
+    columns = [column for column in output_columns if column in scored.columns]
     return scored.select(*columns, *percentile_columns).sort("as_of_date", "cik")

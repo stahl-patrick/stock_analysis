@@ -8,7 +8,7 @@ import polars as pl
 import pytest
 
 from stock_analysis.backtest import add_strategy_scores, build_rebalance_panel
-from stock_analysis.strategies import QUALITY_V1, QVM_V1, score_strategy_sessions
+from stock_analysis.strategies import GROWTH_V1, QUALITY_V1, QVM_V1, score_strategy_sessions
 from stock_analysis.watchlist.score_watchlist_strategies import QUALITY_WEIGHTS
 
 D = date(2024, 9, 30)
@@ -230,3 +230,46 @@ def test_definitions_with_unimplemented_weights_or_ids_are_rejected() -> None:
             score_strategy_sessions(definition, features, adjusted, raw)
     with pytest.raises(ValueError, match="strategy_id"):
         score_strategy_sessions(replace(QUALITY_V1, strategy_id="other"), features, adjusted, raw)
+
+
+def test_growth_scores_gates_and_severe_only_veto() -> None:
+    definition = replace(GROWTH_V1, minimum_market_cap=0.0)
+    growth_defaults = {
+        "revenue_trend_rolling_12_months": 0.30,
+        "fcf_margin_trend": 0.01,
+        "operating_cash_flow_ttm": 100.0,
+        "beneish_m_score_flag": False,
+        "altman_z_score_flag": False,
+        "cfo_ni_divergence_flag": False,
+    }
+    features = _features(
+        [
+            {**growth_defaults, "cik": "1", "revenue_trend_rolling_12_months": 0.50},
+            {**growth_defaults, "cik": "2", "revenue_trend_rolling_12_months": 0.05},
+            {**growth_defaults, "cik": "3", "operating_cash_flow_ttm": -5.0},
+            {**growth_defaults, "cik": "4", "sloan_accruals_flag": True},
+            {**growth_defaults, "cik": "5", "beneish_m_score_flag": True},
+            {**growth_defaults, "cik": "6", "fcf_margin_trend": None, "gross_profitability": None},
+        ]
+    )
+    rows = [row for cik in "123456" for row in _sessions(cik, [10.0], D)]
+    adjusted, raw = _prices(rows)
+    adjusted = adjusted.with_columns(
+        pl.when(pl.col("cik") == "4").then(None).otherwise(pl.col("momentum_12_1_price_return"))
+        .alias("momentum_12_1_price_return")
+    )
+
+    result = score_strategy_sessions(definition, features, adjusted, raw).sort("cik")
+
+    assert result["entry_gate"].to_list() == [True, False, False, True, True, True]
+    # Minor flags are ignored; only the severe flags veto.
+    assert result["forensic_veto"].to_list() == [False, False, False, False, True, False]
+    assert result["red_flags"].to_list() == ["", "", "", "", "beneish_m_score_flag", ""]
+    # Eligibility needs momentum and >= 3 of the 4 fundamental inputs.
+    assert result["strategy_eligible"].to_list() == [True, True, True, False, True, False]
+    # cik 1 has the highest revenue growth; other inputs tie (average rank / non-null count).
+    assert result["revenue_trend_rolling_12_months_percentile"][0] == 1.0
+    assert result["strategy_score"][0] == pytest.approx(
+        0.35 * 1.0 + 0.30 * 3 / 5 + 0.15 * 3 / 5 + 0.10 * 3.5 / 6 + 0.10 * 3 / 5
+    )
+    assert result["score_percentile"][0] == 1.0

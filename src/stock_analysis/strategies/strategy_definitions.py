@@ -26,18 +26,32 @@ SEVERE_RED_FLAG_COLUMNS: tuple[str, ...] = (
     "cfo_ni_divergence_flag",
 )
 
+# S10 growth@v1 score: sector/date percentile ranks with fixed weights. Every key except
+# momentum is a fundamental input from quality_features.
+GROWTH_WEIGHTS: Mapping[str, float] = MappingProxyType(
+    {
+        "revenue_trend_rolling_12_months": 0.35,
+        "momentum_12_1_price_return": 0.30,
+        "gross_profitability": 0.15,
+        "revenue_acceleration": 0.10,
+        "fcf_margin_trend": 0.10,
+    }
+)
+
 
 @dataclass(frozen=True, kw_only=True)
 class StrategyDefinition:
     """One frozen strategy version. A change creates a new version; never edit one."""
 
-    strategy_id: str  # matches the `strategy` column of add_strategy_scores: "quality" or "qvm"
+    # "quality" or "qvm" (the `strategy` column of add_strategy_scores), or "growth" (S10)
+    strategy_id: str
     version: str
     quality_weights: Mapping[str, float]
     block_weights: Mapping[str, float] | None
     red_flag_columns: tuple[str, ...]
     exit_trigger: ExitTrigger
     exit_confirmation: int  # filings for "own_filing", consecutive sessions for "session"
+    # Minimum non-null fundamental score inputs (the quality inputs, or growth's non-momentum ones).
     minimum_quality_inputs: int = 3
     minimum_price: float = 5.0
     minimum_market_cap: float = 300_000_000.0
@@ -51,8 +65,14 @@ class StrategyDefinition:
     require_above_moving_average_200d: bool = False
     # None means every red flag forces a sale (v1); otherwise a subset of red_flag_columns.
     exit_veto_flag_columns: tuple[str, ...] | None = None
+    # Growth only: score weights, and entry gates that block entering and buying (not exits).
+    growth_weights: Mapping[str, float] | None = None
+    minimum_revenue_growth: float | None = None
+    require_positive_operating_cash_flow: bool = False
 
     def __post_init__(self) -> None:
+        if (self.strategy_id == "growth") != bool(self.growth_weights):
+            raise ValueError("growth_weights must be set for, and only for, strategy_id 'growth'")
         if self.exit_percentile >= self.enter_percentile:
             raise ValueError("exit_percentile must be below enter_percentile")
         if self.exit_confirmation < 1:
@@ -113,9 +133,26 @@ QVM_V1 = StrategyDefinition(
 QUALITY_V2 = replace(QUALITY_V1, version="v2", exit_veto_flag_columns=SEVERE_RED_FLAG_COLUMNS)
 QVM_V2 = replace(QVM_V1, version="v2", exit_veto_flag_columns=SEVERE_RED_FLAG_COLUMNS)
 
+# S10 growth@v1: growth and price momentum, gated to self-funding growers in an uptrend.
+# Only the severe red flags block buying or force a sale; see docs/thesis/growth/README.md.
+GROWTH_V1 = StrategyDefinition(
+    strategy_id="growth",
+    version="v1",
+    quality_weights=MappingProxyType({}),
+    block_weights=None,
+    growth_weights=GROWTH_WEIGHTS,
+    red_flag_columns=SEVERE_RED_FLAG_COLUMNS,
+    exit_veto_flag_columns=SEVERE_RED_FLAG_COLUMNS,
+    exit_trigger="session",
+    exit_confirmation=21,
+    require_above_moving_average_200d=True,
+    minimum_revenue_growth=0.10,
+    require_positive_operating_cash_flow=True,
+)
+
 STRATEGY_DEFINITIONS: Mapping[str, StrategyDefinition] = MappingProxyType(
     {
         definition.key: definition
-        for definition in (QUALITY_V1, QVM_V1, QUALITY_V2, QVM_V2)
+        for definition in (QUALITY_V1, QVM_V1, QUALITY_V2, QVM_V2, GROWTH_V1)
     }
 )

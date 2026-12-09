@@ -8,6 +8,7 @@ import polars as pl
 import pytest
 
 from stock_analysis.strategies import (
+    GROWTH_V1,
     QUALITY_V1,
     QUALITY_V2,
     QVM_V1,
@@ -257,3 +258,15 @@ def test_exit_veto_flag_columns_must_be_a_nonempty_subset_of_red_flags() -> None
     assert QUALITY_V1.exit_veto_flag_columns is None
     assert QUALITY_V2.as_dict()["exit_veto_flag_columns"] == list(QUALITY_V2.exit_veto_flag_columns)
     assert isinstance(QUALITY_V2.as_dict()["quality_weights"], dict)
+
+
+def test_growth_entry_gate_and_trend_block_entry_and_buying_but_not_exit() -> None:
+    growth = replace(GROWTH_V1, exit_confirmation=1)
+    scores = _scores([0.95] * 5).with_columns(
+        pl.Series("entry_gate", [False, True, False, True, True]),
+        pl.Series("above_moving_average_200d", [True, True, True, False, True]),
+    )
+    state = add_strategy_state(growth, scores)
+    assert state["thesis_active"].to_list() == [False, True, True, True, True]
+    assert state["buyable"].to_list() == [False, True, False, False, True]
+    assert _decisions(growth, scores) == [(1, "enter")]
