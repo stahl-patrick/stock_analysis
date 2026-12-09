@@ -44,7 +44,7 @@ overfitting and turnover more than they add edge.
 The implemented QVM watchlist uses a frozen 50% Quality / 25% FCF yield / 25% 12-1 momentum
 definition. The companion Quality strategy uses fixed weights across five fundamental signals.
 Both use sector/date percentile ranks and a separate forensic veto. See
-[watchlist-backtest.md](watchlist-backtest.md).
+[watchlist-backtest.md](watchlist-backtest.md). Thesis pages and versions: [Quality](../thesis/quality/README.md), [QVM](../thesis/qvm/README.md).
 
 ### S4 — Trend / MA200 as entry gate and portfolio brake `SPECCED`
 Two separate applications:
