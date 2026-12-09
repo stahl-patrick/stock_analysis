@@ -43,6 +43,8 @@ storage/caching, coding conventions) lives in
   setup and a safe offline test command. Invoke `.venv/bin/python` directly in fresh shells.
 - Consult the sibling `../edgartools` source before assuming API behavior, and check
   whether its version matches the installed package.
+- Missing or stale local data: `rsync` it from the home-lab server as described in
+  "Local data snapshots from the home lab" in the instructions file.
 - `from __future__ import annotations` + full type hints in project modules. Outputs go under
   `data/`. CIK zero-padded to 10 digits.
 

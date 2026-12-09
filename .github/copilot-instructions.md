@@ -57,6 +57,29 @@ The `edgartools` source checkout is the sibling `../edgartools` directory relati
 `stock_analysis` repository root. Consult it before assuming API behavior, accounting for
 any version differences.
 
+### Local data snapshots from the home lab
+
+The scheduled home-lab jobs keep the current data on the Proxmox host under
+`/rpool/app-data/stock-analysis/` (`edgar/` = EdgarTools storage, `data/` = project `data/`).
+When local modelling needs data that is missing or stale, pull it with `rsync` over the
+existing `ssh proxmox` alias instead of re-downloading from SEC/Alpaca:
+
+```bash
+# Modelled tables (~1 GB). No --delete: keeps local-only run folders such as
+# data/modelled/strategy_runs/ and data/modelled/backtest/runs/.
+rsync -a proxmox:/rpool/app-data/stock-analysis/data/modelled/ data/modelled/
+# Bulk SEC Company Facts + ticker reference (~19 GB on disk) for scripts/refresh_fundamentals.py.
+mkdir -p ~/data/edgar
+rsync -a proxmox:/rpool/app-data/stock-analysis/edgar/companyfacts \
+  proxmox:/rpool/app-data/stock-analysis/edgar/reference ~/data/edgar/
+```
+
+This is read-only on the server. It is not a release or promotion. Rebuilding with
+`.venv/bin/python scripts/refresh_fundamentals.py` after a sync overwrites the local
+`basics`/`quality_features`/`red_flags` with the local code; copy the synced files aside first
+when a before/after comparison is needed. If `ssh proxmox` fails, ask the user; do not
+improvise another access path.
+
 ## Target Local Flow
 
 Keep the core workflow explicit:
