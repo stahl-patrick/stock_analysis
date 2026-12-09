@@ -280,14 +280,15 @@ def test_simulation_overview_and_deep_dive_follow_saved_scenarios(
 
     assert not app.exception
     options = ["quality_v1 / new_hold", "quality_v1 / add_hold"]
-    assert any("**Quality v1**" in option for option in app.radio[0].options)
-    assert any("Ranks profitable" in option for option in app.radio[0].options)
-    assert any("**New / hold**" in option for option in app.radio[1].options)
-    assert any("Use monthly cash" in option for option in app.radio[1].options)
-    assert any("Choose what identifies companies" in caption.value for caption in app.caption)
+    assert not app.radio
     assert any("Durably profitable" in markdown.value for markdown in app.markdown)
     assert app.metric[0].value == "$120.00"
     chart = json.loads(app.get("vega_lite_chart")[0].proto.spec)
+    bars = chart["layer"][0] if has_benchmark else chart
+    tooltip_titles = {entry["title"]: entry["field"] for entry in bars["encoding"]["tooltip"]}
+    assert tooltip_titles["About the strategy"] == "strategy_summary"
+    assert tooltip_titles["About the policy"] == "policy_summary"
+    assert "scenario_pick" in app.get("vega_lite_chart")[0].proto.spec
     if has_benchmark:
         assert chart["layer"][0]["encoding"]["x"]["field"] == "difference_vs_ivv_monthly"
         assert chart["layer"][0]["encoding"]["y"]["sort"] == options
@@ -296,9 +297,8 @@ def test_simulation_overview_and_deep_dive_follow_saved_scenarios(
         assert chart["encoding"]["x"]["field"] == "ending_value"
         assert any("without a benchmark" in info.value for info in app.info)
 
-    app.radio[1].set_value(
-        next(option for option in app.radio[1].options if "Add / hold" in option)
-    ).run()
+    app.session_state["simulation-scenario:example"] = "quality_v1 / add_hold"
+    app.run()
 
     assert not app.exception
     assert app.header[-1].value == "Deep dive: quality_v1 / add_hold"

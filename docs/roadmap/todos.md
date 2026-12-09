@@ -24,22 +24,26 @@ research-grade backtesting:
 
 ## TODO-2 — Lynch category follow-ons
 Built: fast-grower/stalwart classification and the rebalance-date `lynch_category` column
-(see [../data-models/lynch-categories.md](../data-models/lynch-categories.md)). Thresholds are
-frozen; do not tune them on returns. Remaining, in order:
+(see [../data-models/lynch-categories.md](../data-models/lynch-categories.md)), and share-count
+fallbacks with `shares_source` (see [../data-models/basics.md](../data-models/basics.md); the
+rerun is `share-count-coverage-2026-12`). Thresholds are frozen; do not tune them on returns.
+Remaining, in order:
 
 1. **Per-category evaluation.** Report Quality/QVM rank IC, top-N and veto effects within each
    `lynch_category` in `evaluate_strategies` (unchanged weights), with per-bucket row counts.
    Local dry runs gave only ~3–23 names per bucket per year, so use a smaller top-N or
-   quintile spreads and label thin cells instead of reading them as evidence.
+   quintile spreads and label thin cells instead of reading them as evidence. Use the
+   `share-count-coverage-2026-12` strategy run as input.
 2. **Category stability.** Report how often a company changes category between rebalances;
    frequent flips mean the labels are noisy.
 3. **Small-base growth.** Decide (before looking at returns) whether a fast grower needs a
    minimum earnings base or a growth cap, since recoveries from near-zero EPS qualify today.
-4. **Share-count coverage.** Many companies are `missing_inputs` because bulk basics lack
-   `common_shares_outstanding`; consider a dei/weighted-average share fallback.
-5. **Watchlist/dashboard label**, only after steps 1–2 look reasonable.
-6. **Cyclicals later**, with sector-normalized mid-cycle earnings; then **PEG**.
-7. Apply separate leverage/capex handling for utilities using `is_utility` (now excluded).
+4. **Watchlist/dashboard label**, only after steps 1–2 look reasonable.
+5. **Cyclicals later**, with sector-normalized mid-cycle earnings; then **PEG**.
+6. Apply separate leverage/capex handling for utilities using `is_utility` (now excluded).
+7. **Share-count gaps left:** Visa and META class counts are dimensional and absent from bulk
+   Company Facts (META uses weighted-average diluted shares; Visa has none). Fix only if a
+   strategy needs them, e.g. from per-filing XBRL.
 
 **Skip turnarounds and asset plays** (see dismissed strategies).
 
@@ -218,6 +222,26 @@ implemented, and [portfolio-simulation.md](portfolio-simulation.md) for the plan
 5. **Summary `max_weight` excluding the initial months**, since the first purchase is the whole portfolio.
 6. **Open the 2022+ period once**, after the policies and versions to carry forward are chosen.
 7. **On-demand runs from the dashboard**, only after the simulator is validated. The saved-runs page is read-only.
+
+## TODO-16 — Growth (S10) follow-ons
+`growth@v1` is built and simulated (`growth-v1-2026-12`; see
+[../thesis/growth/README.md](../thesis/growth/README.md) and
+[../data-models/portfolio-simulation.md](../data-models/portfolio-simulation.md#growth-run-growth-v1-2026-12-2026-12-09)).
+Its excess over IVV came almost entirely from 2020, and ranking within the buyable set added
+nothing. Remaining, in order; decide each rule before reading results, and make any change
+`growth@v2`:
+
+1. **Regime check before anything else:** report the buyable-basket return by year and by the
+   TODO-3 regimes, and include `growth_v1` in the 2022+ holdout (TODO-14 step 6).
+2. **Breadth over rank:** compare top-N baskets (10, 20, 50, all buyable) to decide whether the
+   picker should hold more names than the 20-holding portfolio cap allows.
+3. **New inputs** (each needs new data): distance from the 52-week high, industry momentum,
+   EV-based valuation (needs cash), R&D intensity. Test each on its own before adding it.
+4. **Growth-aware minor flags:** judge DSO and inventory flags against revenue growth and sector
+   rather than ignoring them, and test whether the Sloan accruals flag predicts losers among
+   growers.
+5. **Trend exit:** a confirmed MA200 break as a separate exit rule, against the score-only exit.
+6. **Portfolio planning** (satellite share next to a core), deferred until the picker is validated.
 
 ## TODO-6 — Storage/reconciliation evolutions (deferred by design)
 Rationale and recommended approaches are captured in

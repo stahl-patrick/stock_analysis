@@ -25,7 +25,7 @@ returns `(prices, delistings)`.
   `consideration_ambiguous`. `end_date` is required (the notebook passes 2021-12-31), so later
   delistings are excluded and their holdings stay valued at last close.
 - **Strategy inputs** (`simulate_portfolio(strategy_state=, decisions=)`), read from
-  `data/modelled/strategies/<key>/`: `strategy_state` (`buyable`, `opportunity_active`,
+  `data/modelled/strategy_runs/<strategy_run_id>/<key>/`: `strategy_state` (`buyable`, `opportunity_active`,
   `score_percentile`, `raw_close`, `ticker`, `fcf_yield`, `fcf_yield_p80_3y`) and `decisions`
   (`exit_veto`, `exit_thesis_break`, with `reason`), both keyed by `as_of_date`.
 
@@ -35,7 +35,7 @@ returns `(prices, delistings)`.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `new_money` | — | `new`, `add`, `wait` (strategy policies); `benchmark` (IVV control); `cash` (cash control) |
+| `new_money` | — | `new`, `add`, `wait`, `top` (strategy policies); `benchmark` (IVV control); `cash` (cash control) |
 | `exits` | `hold` | `hold` acts on `exit_veto`; `thesis_break` also acts on `exit_thesis_break` |
 | `monthly_contribution` | 1,000 | USD added on the first session of each calendar month |
 | `order_fee` | 15 | USD per executed order |
@@ -44,8 +44,12 @@ returns `(prices, delistings)`.
 | `minimum_purchase` | 1,000 | Minimum buy budget |
 | `trim_above_weight` | None | Off in the MVP. When set, positions above it are sold back to `max_weight`; must exceed `max_weight` |
 | `benchmark_instrument` | `IVV` | Benchmark and contribution calendar |
+| `top_n` | 3 | Orders per contribution session for `top` |
 
 `MVP_POLICIES` are `new`, `add` and `wait` × `hold` and `thesis_break`, named `<new_money>_<exits>`.
+`TOP3_POLICIES` are `top3_hold` and `top3_thesis_break`: `new_money="top"`, `top_n=3`,
+`order_fee=1` and `minimum_purchase=300`. The USD 1 fee is the IBKR Pro Fixed minimum (USD 0.005 per
+share, minimum USD 1.00 per order); the other policies keep USD 15 and USD 1,000.
 `CONTROL_POLICIES` are `ivv_monthly` (buys IVV with all cash on each contribution) and `cash`
 (never invests).
 
@@ -70,7 +74,9 @@ Sessions are the `IVV` trading dates in the run window.
 
 Per-company limit at the decision close: `L = max(max_weight × total value, minimum_purchase)`.
 Candidates are `buyable` companies with a `raw_close` at the decision close, not being sold at
-that open, ranked by `score_percentile` descending, then `cik`. A budget is affordable when it is at
+that open, ranked by `score_percentile` descending, then `cik`. Buyable candidates with a missing
+percentile remain eligible, sort last, and show `score percentile n/a` in `new`/`top` order reasons.
+A budget is affordable when it is at
 least `minimum_purchase` and covers one share at `raw_close` plus the fee. Budgets are clipped to
 cash net of budgets already reserved. At execution, the order buys whole shares that fit
 `min(budget, cash) − fee` at the open; if none fit, it is cancelled.
@@ -83,6 +89,11 @@ cash net of budgets already reserved. At execution, the order buys whole shares 
 - **wait** (every session): candidates with `opportunity_active`, in ranking order. A held company
   gets headroom `L − value`; a new one gets `L` while holdings stay below `max_holdings`. Several
   orders per session are allowed while cash is at least `minimum_purchase`.
+- **top** (contribution sessions only): up to `top_n` orders for the highest-ranked candidates
+  with headroom, held or not. Each budget is `min(cash / top_n, headroom)`, where headroom is
+  `L − value` for a held company and `L` for a new one while holdings stay below
+  `max_holdings`. An unaffordable candidate is skipped for the next one, so a share price above
+  the budget (about USD 333 from a USD 1,000 contribution) can skip a top-ranked name.
 - **benchmark** control: on each contribution session, buys IVV with all cash.
 
 New and add place at most one order per contribution session.
@@ -107,9 +118,9 @@ threshold is sold at the next open in whole shares, back to `max_weight` at the 
 
 ## Outputs
 
-The notebook writes `data/modelled/backtest/runs/<experiment_id>/` (MVP: `mvp-2017-2021`). Each
+The notebook writes `data/modelled/backtest/runs/<experiment_id>/` (current: `all-strategies-2026-12`). Each
 parquet file has a leading `strategy_key` column (`control` for the controls; otherwise
-`quality_v1`, `qvm_v1`, `quality_v2` or `qvm_v2`).
+`quality_v1`, `qvm_v1`, `quality_v2`, `qvm_v2` or `growth_v1`).
 
 | File | Grain | Key columns |
 |---|---|---|
@@ -154,6 +165,9 @@ Orders carry no decision ID. Join to `strategy_decisions` or `strategy_state` on
 On demand, locally, against `data/` synced from the home-lab server. It is not part of
 `scripts/run_schedule.py`. The MVP ran 26 policies (2 controls and 4 versions × 6 policies) from
 2017-04-01 to 2021-12-31 in about 4.5 minutes, with peak RSS near 2.8 GB.
+The notebook reads strategy run `all-strategies-2026-12` and writes experiment
+`all-strategies-2026-12` (all five strategies × `MVP_POLICIES + TOP3_POLICIES`, with the
+`ivv_monthly`, `cash` and `ivv_monthly_fee_1` controls). The full rerun took about 5 minutes.
 
 ## Dashboard
 
@@ -161,10 +175,11 @@ On demand, locally, against `data/` synced from the home-lab server. It is not p
 selector lists folders with a `summary.parquet`, latest first. The page shows a limitation banner
 from the manifest flags, with the run period and "2022+ not yet evaluated". The overview charts
 each strategy-version and policy by ending value minus `ivv_monthly` (ending value alone if the
-benchmark is missing); the expandable comparison table also includes the controls. The
-strategy-policy comparison uses two adjacent panels: selectable strategy options on the left and
-portfolio policies on the right. Each option has a short description; the selected pair has full
-definitions underneath, keeping the [Quality](../thesis/quality/README.md) and
+benchmark is missing); the expandable comparison table also includes the controls. Hovering
+a bar shows a short description of its strategy and its portfolio policy beside the ending value.
+Clicking a bar selects that strategy-policy pair (outlined, others dimmed); clicking empty space
+keeps the selection, and the first bar is selected by default. The deep dive opens with an expander
+holding the full definitions, keeping the [Quality](../thesis/quality/README.md) and
 [QVM](../thesis/qvm/README.md) hypotheses separate from performance. The selected pair drives the deep dive: whole-run key metrics against
 `ivv_monthly`, then one chart of value vs. IVV monthly and contributions with cash share as a green
 area on a right-hand axis and each filled order marked on the run's value line (buy ▲, sell ▼, with
@@ -181,6 +196,33 @@ Both chart selections are read
 from session state at the start of each rerun so the chart drawn first can follow the donut.
 Helpers:
 `src/stock_analysis/dashboard/simulation_views.py`.
+
+## Comparable run all-strategies-2026-12 (2026-12-09)
+
+The only saved run. All five frozen strategies (`quality_v1`, `qvm_v1`, `quality_v2`, `qvm_v2`,
+`growth_v1`) × the 8 policies (MVP + `top3`), the same period (2017-04-01 to 2021-12-31), prices,
+share-count fallbacks and controls (`ivv_monthly`, `cash`, `ivv_monthly_fee_1`), from the strategy
+run of the same name. Code revision `6d18b60` with uncommitted changes (`tree_dirty: true`).
+The earlier runs below (`mvp-2017-2021`, `share-count-coverage-2026-12`, `top3-ibkr-2026-12`,
+`growth-v1-2026-12`) covered different strategy and policy subsets and were deleted; every
+overlapping result of the three latest reproduced exactly (maximum difference 0.0).
+
+| Strategy | Ending value (USD) | TWR annualized | Policies above `ivv_monthly` (of 8) |
+|---|---|---|---|
+| `quality_v1` | 78–87k | 9–14% | 0 |
+| `quality_v2` | 91–104k | 13–22% | 6 |
+| `qvm_v1` | 66–89k | −1–11% | 0 |
+| `qvm_v2` | 84–94k | 7–13% | 3 |
+| `growth_v1` | 91–126k | 10–22% | 6 |
+
+`ivv_monthly` ends at 92,317 (TWR 16.3%) or 93,722 at USD 1; `cash` ends at 57,000. 15 of 40
+strategy-policy combinations finish ahead of `ivv_monthly`; the best is `growth_v1` / `wait_hold`
+(126,044). Still one start date and no 2022+ holdout.
+
+### Historical run records
+
+The sections below record the earlier runs as they were reported. Their folders no longer exist;
+use the table above for current numbers.
 
 ## MVP run mvp-2017-2021 (2026-12-08)
 
@@ -205,3 +247,124 @@ Observations:
 - The summary `max_weight` of about 0.97 comes from the first month, when one purchase is the whole
   portfolio. It is not a concentration finding.
 - No conclusions yet: one start date, and the 2022+ holdout is unopened.
+
+## Share-count rerun share-count-coverage-2026-12 (2026-12-09)
+
+Same period, policies and frozen strategy versions as `mvp-2017-2021`. The only change is
+`common_shares_outstanding` with the `shares_source` fallbacks (see [basics](basics.md)). A
+control rerun on the pre-fallback basics with the same prices reproduced `mvp-2017-2021`
+exactly, so the differences below come from share coverage alone. Code revision `6d18b60`
+with uncommitted changes (`tree_dirty: true`).
+
+| Run | Ending value (USD) | TWR annualized | vs. MVP |
+|---|---|---|---|
+| `ivv_monthly` (control) | 92,317 | 16.3% | unchanged |
+| `quality_v1` | 78–87k | 9–12% | −6k to −15k on every policy |
+| `quality_v2` | 91–99k | 13–17% | −8k to −14k; 4 of 6 policies still above `ivv_monthly` |
+| `qvm_v1` | 66–87k | −1–9% | mixed, −23k to +5k |
+| `qvm_v2` | 84–94k | 7–13% | mostly lower, −16k to +4k |
+
+Observations:
+
+- Adding about 50 large companies to the scored universe lowered most results. MVP returns
+  partly reflected a universe tilted toward companies that reported the instant share count,
+  so the MVP numbers should not be used as the reference.
+- `quality_v2` remains the best version; `add_thesis_break` ends USD 6.2k above `ivv_monthly`.
+- The drop is mostly path noise, not a worse signal. The newly covered companies made money
+  in every `quality_v2` policy. The loss came from winners the MVP happened to buy, such as
+  IBP, POOL and ETSY. They stayed buyable with similar percentiles, but adding companies
+  reshuffled the cross-sectional input ranks. Because each policy buys only the single top
+  name each month, a small rank change replaces the pick (2017-05-01: CRUS instead of POOL).
+  Signal-level returns barely moved. For `quality_v2`, equal-weighted monthly returns over
+  2017-04 to 2021-12 compare as follows (IVV: 18.2%):
+
+  | Basket | MVP | Rerun |
+  |---|---|---|
+  | All buyable names | 19.2% | 17.6% |
+  | Top 10 by score | 17.5% | 18.6% |
+
+- Do not restore the MVP universe to recover its result. Excluding companies without a tagged
+  instant share count has no economic basis and would be tuning on returns. Treat the
+  one-pick-per-month results as a single noisy path; evaluate against several start dates or
+  a top-N basket before drawing conclusions.
+
+## Top-3 policy run top3-ibkr-2026-12 (2026-12-09)
+
+Same strategy run (`share-count-coverage-2026-12`), period and controls as the share-count
+rerun, plus `TOP3_POLICIES`. The six existing policies and the controls reproduce
+`share-count-coverage-2026-12` exactly. Uncommitted code (`tree_dirty: true`).
+
+| Strategy | `top3_hold` | `top3_thesis_break` | Best `new`/`add` at USD 15 | Best `new`/`add` at USD 1 |
+|---|---|---|---|---|
+| `quality_v1` | 86,298 | 85,748 | 81,704 | 84,456 |
+| `quality_v2` | 104,234 | 102,392 | 98,553 | 103,572 |
+| `qvm_v1` | 85,797 | 89,186 | 87,292 | 89,497 |
+| `qvm_v2` | 92,467 | 92,683 | 93,811 | 95,714 |
+
+Ending values in USD; `ivv_monthly` ends at 92,317 (USD 15 fee, 855 in fees) or 93,722 at USD 1.
+The USD 1 `new`/`add` and the USD 15 `top3` columns are scratch fee-matched reruns, not saved runs.
+
+Observations:
+
+- `top3` pays about USD 170–230 in fees over 171 orders, against USD 900–1,500 for one-pick
+  policies at USD 15. With the same USD 1 fee, `top3` beats the best `new`/`add` policy for
+  `quality_v1` and `quality_v2` only, and trails it for `qvm_v1` and `qvm_v2`. At USD 15
+  per order, `top3` ends USD 3.4–4.9k lower than at USD 1.
+- Most of `top3`'s lead over the USD 15 one-pick policies is the fee, not the split: at USD 15
+  each, `top3` roughly matches the best one-pick policy for the quality versions and trails it
+  for QVM.
+- `quality_v2` `top3` is the only configuration where both exit rules end at least USD 8.6k
+  above fee-matched `ivv_monthly`.
+- Price skips are rare: 5 of 171 `quality_v2` top-3 picks were priced above USD 333 (UI, SPGI).
+  Leftover cash raises later budgets; filled prices reach USD 656.
+- Still one start date and no 2022+ holdout; no conclusion about a best policy.
+
+## Growth run growth-v1-2026-12 (2026-12-09)
+
+S10 `growth@v1` (see [Growth thesis](../thesis/growth/README.md)) and `quality@v2` for comparison,
+both from strategy run `growth-v1-2026-12`, × the 8 policies (MVP + `top3`). Controls: `ivv_monthly`,
+`cash`, and `ivv_monthly_fee_1` (IVV at the USD 1 `top3` fee). Same period, prices and share-count
+fallbacks as the earlier reruns; `quality_v2` results equal `top3-ibkr-2026-12`. Code revision
+`6d18b60` with uncommitted changes.
+
+| Policy | `growth_v1` | TWR | Max drawdown | `quality_v2` |
+|---|---|---|---|---|
+| `new_hold` | 95,174 | 11.0% | −41.7% | 96,073 |
+| `new_thesis_break` | 107,365 | 14.6% | −40.0% | 94,341 |
+| `add_hold` | 90,937 | 10.2% | −41.6% | 95,871 |
+| `add_thesis_break` | 90,958 | 11.2% | −39.6% | 98,553 |
+| `wait_hold` | 126,044 | 22.0% | −35.6% | 90,889 |
+| `wait_thesis_break` | 103,458 | 14.9% | −36.5% | 92,078 |
+| `top3_hold` | 99,617 | 17.6% | −35.1% | 104,234 |
+| `top3_thesis_break` | 95,482 | 15.7% | −40.8% | 102,392 |
+
+Ending values in USD. `ivv_monthly` ends at 92,317 (TWR 16.3%, max drawdown −33.8%), or 93,722 at
+USD 1. The `top3` rows compare with 93,722.
+
+Signal-level check (diagnostic, not a saved run): equal-weighted baskets of the names `buyable` on
+each month's first session, held to the next month's first session, adjusted Alpaca SIP closes,
+57 months:
+
+| Basket | Annualized | Volatility | 2017 | 2018 | 2019 | 2020 | 2021 |
+|---|---|---|---|---|---|---|---|
+| IVV | 18.2% | 17.8% | 16.0% | −5.2% | 32.4% | 15.7% | 31.3% |
+| `quality_v2`, all buyable (~103 names) | 17.6% | 20.4% | 17.1% | −7.9% | 30.8% | 21.4% | 26.5% |
+| `growth_v1`, all buyable (~93 names) | 23.1% | 24.5% | 25.6% | −3.0% | 20.5% | 48.2% | 23.4% |
+| `growth_v1`, top 10 by score | 18.3% | 36.3% | 32.0% | −8.5% | 4.2% | 66.0% | 6.3% |
+
+Observations:
+
+- The broad `growth_v1` buyable set beat IVV by about 5 points a year, but almost all of it came
+  from 2020; it trailed IVV in 2019 and 2021. This is one growth-friendly regime, not evidence of
+  a persistent edge.
+- Ranking within the buyable set did not help: the top 10 by score matched IVV with twice its
+  volatility. One- to three-pick policies therefore depend on which names they happen to draw,
+  which explains the 91k–126k spread across policies.
+- Drawdowns are deeper than IVV and Quality (−35% to −42%), and TWR is below MWR for every
+  `growth_v1` policy: early losses on a small portfolio, recovered in 2020–21.
+- `wait_hold` is the best single path (126k), but `wait` buys on the FCF-yield opportunity rule,
+  a value rule, and holds AMD, ETSY, HUBS and FLGT near the 10% cap at the end. Treat it as luck
+  of the path, not a reason to prefer `wait`.
+- The most-bought names were small and mid-cap growers (FLGT, MRNA, ZM, KLIC, STAA, TREE, DXCM),
+  not mega-caps; AMD is the only 2017–2021 mega-cap winner among the largest buys.
+- No conclusion: one start date, LIMITED data, and the 2022+ holdout, a growth drawdown, is unopened.

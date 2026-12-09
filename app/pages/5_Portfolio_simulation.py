@@ -62,12 +62,21 @@ THESIS_SUMMARIES = {
         "momentum picks. The score weights quality at 50%, free cash flow yield at 25% and "
         "12-1 momentum at 25%. A high yield can still signal a falling price, not a bargain.",
     ),
+    "growth": (
+        "Growth (emerging leaders)",
+        "Fast, self-funding growers whose price trend confirms the market is starting to agree "
+        "were expected to include tomorrow's leaders. The score weights revenue growth at 35%, "
+        "12-1 momentum at 30%, gross profitability at 15%, and revenue acceleration and FCF-margin "
+        "trend at 10% each. It has no valuation check, and momentum can reverse sharply at "
+        "market turning points.",
+    ),
 }
 STRATEGY_LABELS = {
     "quality_v1": "Quality v1",
     "quality_v2": "Quality v2",
     "qvm_v1": "QVM v1",
     "qvm_v2": "QVM v2",
+    "growth_v1": "Growth v1",
 }
 STRATEGY_SUMMARIES = {
     "quality_v1": (
@@ -81,6 +90,9 @@ STRATEGY_SUMMARIES = {
     ),
     "qvm_v2": (
         "Combines quality, cash-flow value and momentum. Only severe flags force an exit."
+    ),
+    "growth_v1": (
+        "Ranks fast, self-funding growers in an uptrend. Only severe red flags count."
     ),
 }
 STRATEGY_DETAILS = {
@@ -113,6 +125,15 @@ STRATEGY_DETAILS = {
         "Exit": "Sell after 21 consecutive sessions below the 50th percentile, or on a severe "
         "flag. Minor flags only block further buying.",
     },
+    "growth_v1": {
+        "Score": "Revenue growth 35%, 12-1 momentum 30%, gross profitability 15%, revenue "
+        "acceleration 10%, FCF-margin trend 10%.",
+        "Entry": "The top decile (90th percentile or better), with revenue growth of at least 10%, "
+        "positive operating cash flow, price above its 200-day average and no severe flag. "
+        "Failing a gate later only blocks further buying.",
+        "Exit": "Sell after 21 consecutive sessions below the 50th percentile, or on a severe "
+        "flag (Beneish M-score, Altman Z-score, or CFO/NI divergence). Other flags are ignored.",
+    },
 }
 POLICY_LABELS = {
     "new_hold": "New / hold",
@@ -121,6 +142,8 @@ POLICY_LABELS = {
     "add_thesis_break": "Add / thesis break",
     "wait_hold": "Wait / hold",
     "wait_thesis_break": "Wait / thesis break",
+    "top3_hold": "Top 3 / hold",
+    "top3_thesis_break": "Top 3 / thesis break",
 }
 POLICY_SUMMARIES = {
     "new_hold": "Use monthly cash to open a new position. Sell only on a strategy veto.",
@@ -129,6 +152,9 @@ POLICY_SUMMARIES = {
     "add_thesis_break": "Prefer topping up an existing holding. Sell on thesis breaks and vetoes.",
     "wait_hold": "Wait for a high-value opportunity and buy on any session. Ignore thesis-break exits.",
     "wait_thesis_break": "Wait for a high-value opportunity, but sell on thesis breaks and vetoes.",
+    "top3_hold": "Split monthly cash across the three best-ranked names. Sell only on a strategy veto.",
+    "top3_thesis_break": "Split monthly cash across the three best-ranked names. Sell on thesis breaks "
+    "and vetoes.",
 }
 POLICY_DETAILS = {
     "new": "On a contribution day, open the highest-ranked eligible position not already held. "
@@ -137,6 +163,10 @@ POLICY_DETAILS = {
     "position cap. If none qualifies, open a new holding while fewer than 20 are held.",
     "wait": "Keep monthly cash available and buy on any session when a candidate's FCF yield is in "
     "the strongest fifth of its own three-year history. It may buy several times in one session.",
+    "top3": "On a contribution day, split the cash equally across the three highest-ranked eligible "
+    "names that are below their position cap, held or not. A name whose share price exceeds its "
+    "budget is skipped for the next one. Orders pay a USD 1 fee (IBKR Pro Fixed minimum) with a "
+    "USD 300 minimum purchase.",
 }
 EXIT_RULE_DETAILS = {
     "hold": "Keep a holding after an ordinary thesis-break decision. Red-flag veto exits still sell.",
@@ -244,6 +274,28 @@ if scenarios.is_empty():
     st.info("This run has no strategy rows to show.")
     st.stop()
 
+
+def _policy_summary(policy_key: str) -> str:
+    return POLICY_SUMMARIES.get(policy_key, "A portfolio rule saved in this simulation run.")
+
+
+scenarios = scenarios.with_columns(
+    pl.col("strategy_key").map_elements(
+        lambda key: STRATEGY_SUMMARIES.get(key, "A strategy defined in this run."), return_dtype=pl.String
+    ).alias("strategy_summary"),
+    pl.col("policy").map_elements(_policy_summary, return_dtype=pl.String).alias("policy_summary"),
+)
+scenario_names = scenarios["scenario"].to_list()
+overview_key = f"simulation-overview:{run_id}"
+chosen_key = f"simulation-scenario:{run_id}"
+# The bar clicked on the previous interaction drives the deep dive; clicking empty space keeps it.
+clicked = point_selection(st.session_state.get(overview_key), "scenario_pick", "scenario")
+if clicked and clicked[0] in scenario_names:
+    st.session_state[chosen_key] = clicked[0]
+scenario = st.session_state.get(chosen_key)
+if scenario not in scenario_names:
+    scenario = scenario_names[0]
+
 benchmark_rows = summary.filter(
     (pl.col("strategy_key") == CONTROL_STRATEGY) & (pl.col("policy") == BENCHMARK_POLICY)
 )
@@ -252,7 +304,9 @@ benchmark = benchmark_rows.row(0, named=True) if not benchmark_rows.is_empty() e
 st.header("How did the strategies compare with IVV?")
 tooltips = [
     alt.Tooltip("strategy_key:N", title="Strategy"),
+    alt.Tooltip("strategy_summary:N", title="About the strategy"),
     alt.Tooltip("policy:N", title="Policy"),
+    alt.Tooltip("policy_summary:N", title="About the policy"),
     alt.Tooltip("ending_value:Q", title="Ending value", format="$,.2f"),
 ]
 if benchmark is not None:
@@ -275,16 +329,33 @@ else:
     x = alt.X("ending_value:Q", title="Ending value ($)", axis=alt.Axis(format="$,.0f"))
     color = alt.value("#4575a5")
 
-overview = alt.Chart(scenarios.to_pandas()).mark_bar().encode(
+scenario_pick = alt.selection_point(name="scenario_pick", fields=["scenario"], on="click", empty=False)
+overview = alt.Chart(scenarios.to_pandas()).mark_bar(cursor="pointer").encode(
     x=x,
-    y=alt.Y("scenario:N", title=None, sort=scenarios["scenario"].to_list(), axis=alt.Axis(labelLimit=300)),
+    y=alt.Y(
+        "scenario:N", title=None, sort=scenario_names,
+        axis=alt.Axis(labelLimit=300, labelOverlap=False),
+    ),
     color=color,
+    opacity=alt.condition(alt.datum.scenario == scenario, alt.value(1.0), alt.value(0.55)),
+    stroke=alt.condition(alt.datum.scenario == scenario, alt.value("#1f4e79"), alt.value(None)),
+    strokeWidth=alt.value(2),
     tooltip=tooltips,
-)
+).add_params(scenario_pick)
 if benchmark is not None:
     zero = alt.Chart(alt.Data(values=[{IVV_DIFFERENCE: 0}])).mark_rule(color="#888").encode(x=x)
     overview = overview + zero
-st.altair_chart(overview.properties(height=22 * scenarios.height), width="stretch")
+st.altair_chart(
+    overview.properties(height=24 * scenarios.height),
+    width="stretch",
+    on_select="rerun",
+    selection_mode="scenario_pick",
+    key=overview_key,
+)
+st.caption(
+    f"**Click a bar** to open its deep dive below (selected: **{scenario}**). Hover a bar for what "
+    "the strategy and portfolio policy do."
+)
 
 with st.expander("Full comparison table (including controls)"):
     table = compared.with_columns(
@@ -323,78 +394,38 @@ strategy_keys = set(scenarios["strategy_key"])
 known = {f"{family}_{version}" for family in THESIS_SUMMARIES for version in ("v1", "v2")}
 unknown = strategy_keys - known
 
-st.header("Compare a strategy and policy")
-st.caption(
-    "Choose what identifies companies on the left and how the portfolio uses that signal on the "
-    "right. The full definitions below change with the selection."
-)
-strategy_order = scenarios["strategy_key"].unique(maintain_order=True).to_list()
-strategy_panel, policy_panel = st.columns(2, gap="large")
-with strategy_panel:
-    st.subheader("1. Strategy")
-    st.caption("What makes a company attractive, and when that thesis breaks.")
-    strategy_options = {
-        f"**{STRATEGY_LABELS.get(key, key.replace('_', ' ').title())}**\n\n"
-        f"{STRATEGY_SUMMARIES.get(key, 'A strategy defined in this run.')}": key
-        for key in strategy_order
-    }
-    strategy_selection = st.radio(
-        "Strategy",
-        list(strategy_options),
-        key=f"simulation-strategy:{run_id}",
-        label_visibility="collapsed",
-    )
-    strategy_key = strategy_options[strategy_selection]
-
-available = scenarios.filter(pl.col("strategy_key") == strategy_key)
-policy_order = available["policy"].unique(maintain_order=True).to_list()
-with policy_panel:
-    st.subheader("2. Portfolio policy")
-    st.caption("When new money is invested and which exits are acted on.")
-    policy_options = {
-        f"**{POLICY_LABELS.get(key, key.replace('_', ' ').title())}**\n\n"
-        f"{POLICY_SUMMARIES.get(key, 'A portfolio rule saved in this simulation run.')}": key
-        for key in policy_order
-    }
-    policy_selection = st.radio(
-        "Portfolio policy",
-        list(policy_options),
-        key=f"simulation-policy:{run_id}:{strategy_key}",
-        label_visibility="collapsed",
-    )
-    policy = policy_options[policy_selection]
-
-selected = available.filter(pl.col("policy") == policy).row(0, named=True)
-scenario = selected["scenario"]
-strategy_detail, policy_detail = st.columns(2, gap="large")
-with strategy_detail:
-    st.markdown(f"### {STRATEGY_LABELS.get(strategy_key, strategy_key)}")
-    family = strategy_key.removesuffix("_v1").removesuffix("_v2")
-    thesis = THESIS_SUMMARIES.get(family)
-    if thesis:
-        st.markdown(f"_{thesis[1]}_")
-    for label, detail in STRATEGY_DETAILS.get(strategy_key, {}).items():
-        st.markdown(f"#### {label}")
-        st.markdown(detail)
-with policy_detail:
-    st.markdown(f"### {POLICY_LABELS.get(policy, policy)}")
-    if policy in POLICY_SUMMARIES:
-        st.markdown(f"_{POLICY_SUMMARIES[policy]}_")
-    exit_rule = "thesis_break" if policy.endswith("_thesis_break") else "hold"
-    new_money = policy.removesuffix(f"_{exit_rule}")
-    st.markdown("#### New money")
-    st.markdown(POLICY_DETAILS.get(new_money, POLICY_SUMMARIES.get(policy, policy)))
-    st.markdown("#### Exits")
-    st.markdown(EXIT_RULE_DETAILS.get(exit_rule, "See the saved policy definition."))
-    st.caption(
-        "Shared limits: USD 1,000 contributed monthly, 20 holdings maximum, 10% per-position "
-        "buy limit, USD 1,000 minimum purchase, USD 15 order fee, and no trims."
-    )
-
+selected = scenarios.filter(pl.col("scenario") == scenario).row(0, named=True)
+strategy_key, policy = selected["strategy_key"], selected["policy"]
 if unknown:
     st.caption(f"No short strategy summary is available for: {', '.join(sorted(unknown))}.")
 
 st.header(f"Deep dive: {scenario}")
+with st.expander("Strategy and policy definitions"):
+    strategy_detail, policy_detail = st.columns(2, gap="large")
+    with strategy_detail:
+        st.markdown(f"### {STRATEGY_LABELS.get(strategy_key, strategy_key)}")
+        family = strategy_key.removesuffix("_v1").removesuffix("_v2")
+        thesis = THESIS_SUMMARIES.get(family)
+        if thesis:
+            st.markdown(f"_{thesis[1]}_")
+        for label, detail in STRATEGY_DETAILS.get(strategy_key, {}).items():
+            st.markdown(f"#### {label}")
+            st.markdown(detail)
+    with policy_detail:
+        st.markdown(f"### {POLICY_LABELS.get(policy, policy)}")
+        if policy in POLICY_SUMMARIES:
+            st.markdown(f"_{POLICY_SUMMARIES[policy]}_")
+        exit_rule = "thesis_break" if policy.endswith("_thesis_break") else "hold"
+        new_money = policy.removesuffix(f"_{exit_rule}")
+        st.markdown("#### New money")
+        st.markdown(POLICY_DETAILS.get(new_money, POLICY_SUMMARIES.get(policy, policy)))
+        st.markdown("#### Exits")
+        st.markdown(EXIT_RULE_DETAILS.get(exit_rule, "See the saved policy definition."))
+        st.caption(
+            "Shared limits: USD 1,000 contributed monthly, 20 holdings maximum, 10% per-position "
+            "buy limit, USD 1,000 minimum purchase, USD 15 order fee, and no trims. Top 3 policies "
+            "use a USD 300 minimum purchase and a USD 1 order fee."
+        )
 st.subheader("Key metrics (whole run)")
 
 
