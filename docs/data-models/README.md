@@ -23,6 +23,12 @@ erDiagram
     basics ||--o| market_features : "cik, period_end"
     companies ||--o| market_features_latest : "cik"
     companies ||--o{ watchlist : "cik"
+    companies ||--o{ strategy_state : "cik"
+    companies ||--o{ strategy_decisions : "cik"
+    strategy_decisions |o..o{ simulation_orders : "strategy_key, cik, as_of_date = decision_date"
+    strategy_state |o..o{ simulation_orders : "strategy_key, cik, as_of_date = decision_date"
+    companies |o..o{ simulation_orders : "instrument_id = cik (IVV for controls)"
+    companies |o..o{ simulation_positions : "instrument_id = cik (IVV for controls)"
     companies ||--o{ insider_transactions : "issuer_cik"
     companies ||--o{ beneficial_owners : "issuer_cik"
     companies ||--o{ filing_events : "issuer_cik"
@@ -63,6 +69,19 @@ erDiagram
         string strategy PK
         string cik PK, FK
     }
+    strategy_state {
+        string strategy_id PK
+        string version PK
+        string cik PK, FK
+        date as_of_date PK
+    }
+    strategy_decisions {
+        string strategy_id PK
+        string version PK
+        string cik PK, FK
+        date as_of_date PK
+        string decision PK
+    }
     insider_transactions {
         string issuer_cik FK
         string accession_number "no unique key"
@@ -99,6 +118,23 @@ erDiagram
         string ticker PK
         string end_action_id FK
     }
+    simulation_orders {
+        string strategy_key
+        string policy
+        string instrument_id FK "cik or IVV"
+        date decision_date
+    }
+    simulation_positions {
+        string strategy_key PK
+        string policy PK
+        date date PK
+        string instrument_id PK, FK "cik or IVV"
+    }
+    simulation_portfolio_values {
+        string strategy_key PK
+        string policy PK
+        date date PK
+    }
 ```
 
 `market_features_latest` is `market_features/latest.parquet`. `selected_company_prices`
@@ -118,6 +154,8 @@ history, so its rows are not a subset of `daily_prices` rows.
 | [ownership.md](ownership.md) | `insider_transactions`, `beneficial_owners` | transaction / holding | Who owns/trades the watchlist names: Form 4 insiders and 13D/13G >5% holders. |
 | [market-data.md](market-data.md) | `daily_prices`, `selected_company_prices`, `market_features` | `ticker` × `trade_date` / `cik` × `trade_date` / `cik` × `period_end` | Alpaca SIP daily OHLCV (plus ad-hoc Stooq history) with rolling market signals and SEC mapping, the selected per-company prices, and fundamental alignment. |
 | [corporate-actions.md](corporate-actions.md) | `corporate_actions`, `total_return`, `listing_history` | action / `ticker` × `trade_date` / `ticker` | Alpaca dividends, splits and mergers; daily total returns from raw closes; delisting outcomes. |
+| [strategies.md](strategies.md) | `strategy_state`, `strategy_decisions` | `strategy_id` × `version` × `cik` × `as_of_date` (decisions add `decision`) | Frozen `quality@v1` / `qvm@v1` daily scores, thesis state and decision points for the portfolio simulation. LIMITED research, local only. |
+| [portfolio-simulation.md](portfolio-simulation.md) | `simulation_orders`, `simulation_positions`, `simulation_portfolio_values` (+ `cash_ledger`, `summary`) | `strategy_key` × `policy` × order / `date` × `instrument_id` / `date` | Monthly-contribution portfolio simulation: policies, buy and exit rules, ledger and summary metrics for the MVP runs. LIMITED research, local only. |
 
 **Keep these in sync with the code.** Any change to a column, its source concept, or its
 calculation rule belongs here in the same change; a key or relationship change also

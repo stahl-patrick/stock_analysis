@@ -189,6 +189,36 @@ and the full staged plan in [activist-campaigns.md](activist-campaigns.md)). Rem
      paywalled analyst estimates/transcripts, X/Twitter, and private engagements or sub-10%
      inter-filing trades.
 
+**MVP order:** ~~TODO-11~~ (done) → ~~TODO-13~~ (done) → ~~TODO-14 step 3~~ (done) → ~~TODO-15~~ (done), per
+[portfolio-simulation.md](portfolio-simulation.md#mvp-scenario-set-and-frozen-values-approved-2026-12-08).
+TODO-12 is not needed for the MVP.
+
+## TODO-12 — Diagnostic backtest decision rules and holdout discipline
+Make the quarterly Quality/QVM diagnostic usable for decisions, before comparing versions:
+
+1. Run the development period only and confirm the 2017–2021 / 2022+ split before any
+   holdout results are produced.
+2. Commit a short decision record: question, primary metric (e.g. vetoed top-N 3-month
+   excess return over the eligible universe), minimum coverage, decision threshold.
+3. Use `delisting_return` for missing exits where available; report the remaining missing
+   exits with conservative loss assumptions.
+4. Use only the non-overlapping 3-month series for t-statistics; show 6/12-month results
+   as descriptive.
+5. Use filings dated strictly before the rebalance date (or enter on the next session).
+
+## TODO-14 — Portfolio simulator follow-ons
+The MVP is shipped: the simulator, both controls and the 26-run `mvp-2017-2021` experiment. See
+[../data-models/portfolio-simulation.md](../data-models/portfolio-simulation.md) for what is
+implemented, and [portfolio-simulation.md](portfolio-simulation.md) for the plan. Remaining, in order:
+
+1. **Multiple monthly start dates** over 2017–2021, with a fixed horizon, comparing result distributions.
+2. **Wait + Hold with monthly evaluation**, to test whether daily evaluation adds anything beyond more trades.
+3. **Trimming comparison:** `trim_above_weight` (for example, back to 10% above 15%) against letting runners run, on the chosen policy.
+4. **Redeploying sale proceeds:** more than one order per month, or a sale-proceeds rule. Decide the rule before reading more results.
+5. **Summary `max_weight` excluding the initial months**, since the first purchase is the whole portfolio.
+6. **Open the 2022+ period once**, after the policies and versions to carry forward are chosen.
+7. **On-demand runs from the dashboard**, only after the simulator is validated. The saved-runs page is read-only.
+
 ## TODO-6 — Storage/reconciliation evolutions (deferred by design)
 Rationale and recommended approaches are captured in
 [../architecture.md](../architecture.md#design-decisions-captured-for-the-future). Not

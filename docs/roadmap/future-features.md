@@ -3,14 +3,15 @@
 Not implemented. Split into event-based signals that are consciously deferred, discussed-but-
 unspecced forward items, and non-pipeline open questions.
 
-## Monthly portfolio backtest: retired, needs a re-spec
+## Monthly portfolio backtest: retired, replaced
 
 **Retired.** The [monthly backtest protocol](monthly-backtest-protocol.md) and its run
-inputs were built on Stooq prices. Now that Alpaca SIP is the price source, the user has
-retired them; a new monthly backtest needs a re-specification on Alpaca SIP before any
-implementation. The monthly cash-flow simulator is not implemented. The assumptions below
-were approved for the retired protocol and are kept as input for that re-spec, not as
-the current plan; they do not apply to the existing quarterly Quality/QVM diagnostic backtest.
+inputs were built on Stooq prices. It is replaced by the plan in
+[portfolio-simulation.md](portfolio-simulation.md), whose MVP is implemented (see
+[../data-models/portfolio-simulation.md](../data-models/portfolio-simulation.md));
+follow-ons are TODO-12 and TODO-14 in [todos.md](todos.md). The assumptions below were
+approved for the retired protocol; the ones that carried over were confirmed in the MVP's
+frozen values. They do not apply to the quarterly Quality/QVM diagnostic backtest.
 
 - On 2026-09-13, the user replaced the EUR 1,000 monthly contribution with **USD 1,000
 	per month** for purchases. Portfolio cash, purchases, valuations, and reported returns

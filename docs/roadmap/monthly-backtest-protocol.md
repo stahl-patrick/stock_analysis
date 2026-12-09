@@ -6,6 +6,9 @@
 > Alpaca SIP is now the price source and its history starts in 2016, so the user retired
 > this version. It is not the current plan; do not implement it as written. The text below
 > is kept as input for a new specification.
+>
+> **Superseded by [portfolio-simulation.md](portfolio-simulation.md).** Its ledger fixtures,
+> accounting checks and output contract below remain the reference for TODO-14.
 
 Status before retirement: design, not implemented or executed. Protocol version:
 `usd-monthly-v1-draft`. This specification does not change the implemented quarterly

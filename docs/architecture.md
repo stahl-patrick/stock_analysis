@@ -167,6 +167,13 @@ notebooks currently consume **bulk** fundamentals, not these per-submission outp
 Running them after step 5 therefore does not incorporate the newly extracted filings
 into the screening pipeline. The two tracks remain separate; there is no automatic union.
 
+### Strategy decisions (on demand, local)
+
+Run [strategy_decisions.ipynb](../notebooks/strategy_decisions.ipynb) on a local copy of `data/`
+once the bulk refresh and daily-price files exist. It reads the bulk `basics`, feature, `companies`
+and `daily_prices` files. It is not part of `scripts/run_schedule.py`. Rerun it when those inputs
+change; the manifest records their modification times.
+
 ## Data folders
 
 | Path | Contents |
@@ -189,7 +196,9 @@ into the screening pipeline. The two tracks remain separate; there is no automat
 | `data/modelled/market_data/{corporate_actions,total_return,listing_history}.parquet` | Alpaca corporate actions, daily price/total returns from one source's raw closes, and per-ticker listing span and delisting outcome. Written by `scripts/refresh_corporate_actions.py`. See [data-models/corporate-actions.md](data-models/corporate-actions.md). |
 | `data/modelled/market_features/bulk_features.parquet` | **Market fact** (`cik` × `period_end`): filing-date-aligned price, market cap, FCF yield, liquidity, MA200, and momentum. |
 | `data/modelled/market_features/latest.parquet` | **Current market snapshot** (`cik`): latest explicitly selected price/signals combined with latest reported shares and FCF for watchlist filters; retains source/basis provenance. |
+| `data/modelled/strategies/<strategy>_<version>/` | Frozen strategy outputs for `quality_v1/` and `qvm_v1/`: `strategy_state.parquet` (daily state per `cik`), `decisions.parquet` (decision points with reasons) and `manifest.json` (definition, inputs, bias flags). Written by `strategy_decisions.ipynb`. See [data-models/strategies.md](data-models/strategies.md). |
 | `data/modelled/backtest/{strategy_scores,portfolio_returns,evaluation}.parquet` | Quarterly score panel, portfolio diagnostics, and aggregated Quality/QVM evaluation. Every row carries explicit bias-control flags. |
+| `data/modelled/backtest/runs/<experiment_id>/` | Portfolio simulation runs (`mvp-2017-2021` so far): `orders`, `cash_ledger`, `positions`, `portfolio_values` and `summary` parquet files plus `manifest.json`, each with a `strategy_key` column. Written by `portfolio_simulation.ipynb`. See [data-models/portfolio-simulation.md](data-models/portfolio-simulation.md). |
 | `data/modelled/backtest/runs/20260913-exclude-affected-symbols/` | **Retired.** Stooq-based run inputs that excluded 51 anomalous or orphaned symbols for the planned monthly backtest; obsolete since prices moved to Alpaca SIP and kept only as a record. See [data-models/market-data.md](data-models/market-data.md#documented-analytical-exclusions). |
 | `temp/bulk_company_basics_concepts.parquet` | XBRL concept inventory (taxonomy/concept/label + company/fact counts) discovered while parsing the bulk snapshot. Diagnostic, not part of the `basics` data model — kept out of `data/modelled/` on purpose. |
 | `temp/bulk_company_basics_summary.json` | Run summary for the bulk parser: files seen, companies written/skipped, skip reasons. Same diagnostic-only treatment. |
@@ -207,6 +216,8 @@ into the screening pipeline. The two tracks remain separate; there is no automat
 | [build_watchlist.ipynb](../notebooks/build_watchlist.ipynb) | Screen → watchlist | Publish fixed Quality and QVM top-100 lists after market floors and forensic vetoes. |
 | [refresh_ownership.ipynb](../notebooks/refresh_ownership.ipynb) | Watchlist → ownership | For the watchlist companies, refresh indexes and extract Form 4 insider transactions + 13D/13G beneficial owners into `data/modelled/`. |
 | [backtest_watchlist.ipynb](../notebooks/backtest_watchlist.ipynb) | Strategy research | Read canonical daily prices, explicitly select Alpaca SIP `alpaca_sip`/`all` as LIMITED retrospective input, filter primary companies, and compare frozen Quality/QVM definitions with ticker IVV on the same basis. |
+| [strategy_decisions.ipynb](../notebooks/strategy_decisions.ipynb) | Strategy research (on demand, local) | Score every session of the frozen Quality/QVM versions on Alpaca SIP data for 2017-04-01 to 2021-12-31, then write state, decision points and a manifest per version to `data/modelled/strategies/`. Not scheduled. See [data-models/strategies.md](data-models/strategies.md). |
+| [portfolio_simulation.ipynb](../notebooks/portfolio_simulation.ipynb) | Strategy research (on demand, local) | Simulate the MVP policies and the IVV and cash controls on the strategy outputs and Alpaca SIP prices for 2017-04-01 to 2021-12-31; write orders, cash ledger, positions, portfolio values, summary and manifest to `data/modelled/backtest/runs/<experiment_id>/`. Not scheduled. See [data-models/portfolio-simulation.md](data-models/portfolio-simulation.md). |
 | [exploratory_analysis.ipynb](../notebooks/exploratory_analysis.ipynb) | Ad hoc | Scratch notebook for exploring whatever is currently under `data/modelled/`. |
 
 ## Daily-price migration boundary
@@ -267,12 +278,24 @@ the "live" monitoring layer, and both feed the dashboard.
 
 [`app/`](../app/) is a read-only Streamlit app over `data/modelled/`: watchlist explanations
 (per-feature sector percentiles and score contributions), a financial-statement learning page
-built from `basics`, single-company time series, and a single selector-driven activist
-campaign case-study page. The latter uses a small curated catalog in `reference/activism/`,
+built from `basics`, single-company time series, a single selector-driven activist
+campaign case-study page, and a portfolio simulation page (`5_Portfolio_simulation.py`). The
+latter shows saved runs from `data/modelled/backtest/runs/` only, with the manifest's limitation
+flags and run period, a ranked overview against IVV monthly, thesis summaries, and a
+selector-driven deep dive. It runs no simulation itself. The
+activist page uses a small curated catalog in `reference/activism/`,
 joins campaigns to quarterly `basics`, and compares dividend-adjusted target/IVV prices when
 both series exist. Its initial campaign rows are explicitly unreviewed research candidates.
 Dashboard logic lives in `src/stock_analysis/dashboard/` and `src/stock_analysis/activism/`.
-See [dashboard.md](dashboard.md) and the [activism data model](data-models/activist-campaigns.md).
+See [dashboard.md](dashboard.md), the [activism data model](data-models/activist-campaigns.md)
+and the [portfolio simulation data model](data-models/portfolio-simulation.md).
+
+## Home-lab container releases
+
+The WSL release command sends a committed Git snapshot to Portainer for a build on the
+Docker VM. Build and promotion are separate; the dashboard container and the image used by
+the systemd refresh jobs can be released independently. See the
+[container release runbook](../container/README.md#home-lab-release-runbook).
 
 ## Power BI semantic model
 
