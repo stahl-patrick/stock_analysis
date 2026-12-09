@@ -46,6 +46,13 @@ storage/caching, coding conventions) lives in
 - `from __future__ import annotations` + full type hints in project modules. Outputs go under
   `data/`. CIK zero-padded to 10 digits.
 
+## Home-lab container releases
+
+Follow the [release runbook](container/README.md#home-lab-release-runbook)
+and the deployment instructions in [.github/copilot-instructions.md](.github/copilot-instructions.md).
+If the keyring is locked, ask the user to run `seahorse` in WSL, unlock `home_lab`,
+and confirm before retrying. Do not use an alternate deployment path.
+
 ## Git
 
 - **Do not add a `Co-Authored-By` trailer** (or any "Generated with Claude" block) to commit

@@ -9,6 +9,16 @@ go in `docs/data-models/`, pipeline/notebook/output changes in `docs/architectur
 roadmap items move out of `docs/roadmap/`. Keep current implementation and future/TODO items in
 separate files.
 
+## Home-lab container releases
+
+For Stock Analysis container releases, use only the WSL
+[release runbook](../container/README.md#home-lab-release-runbook) and its
+`scripts/release_homelab.py build|promote app|jobs <commit>` commands. A build is not
+a promotion; do not promote or trigger a refresh unless requested. Do not improvise
+with local Docker, GitHub, SSH, Proxmox, or one-off API calls. If the keyring is
+locked, ask the user to run `seahorse` in a WSL terminal, unlock `home_lab`, and
+confirm before retrying. Never ask them for the keyring password or API token.
+
 ## Project Purpose
 
 Build a locally runnable SEC filing analysis project using `edgartools`. The unit of work is a single SEC submission, represented by an EdgarTools `Filing`. The first data product is normalized **CompanyFacts** extracted from 10-K and 10-Q filings for downstream analysis in tools such as Power BI.

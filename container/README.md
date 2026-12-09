@@ -7,7 +7,47 @@ The [Dockerfile](../Dockerfile) has two targets built on a shared base:
 | `jobs` (default) | `docker build .` | Runs the home-lab refresh scripts (see [../docs/homelab-schedule.md](../docs/homelab-schedule.md)) unattended, writing to a mounted data root instead of the repository. |
 | `app` | `docker build --target app .` | Serves the read-only Streamlit dashboard ([../docs/dashboard.md](../docs/dashboard.md)) on port 8501 with a health check at `/_stcore/health`. It reads `STOCK_ANALYSIS_DATA_DIR` (default `/srv/stock-analysis/data/modelled`); mount the data read-only and give it a writable `/tmp` (its `HOME`). |
 
-The sections below describe the `jobs` target.
+## Home-lab release runbook
+
+Run the canonical script from the repository root in the development WSL terminal.
+It uses system Python for the Secret Service bindings and sends a `git archive` of
+a **local commit** over the LAN. No Docker Desktop, Git push, GitHub, registry,
+guest SSH, or Proxmox is required. The Docker VM builds the image and may fetch the
+base image and dependencies. Uncommitted changes are not included.
+
+```bash
+revision=$(git rev-parse HEAD)
+/usr/bin/python3 scripts/release_homelab.py build app "$revision"
+/usr/bin/python3 scripts/release_homelab.py promote app "$revision"
+```
+
+Use `jobs` in place of `app` on **both** lines to release the refresh jobs instead.
+Run only one release at a time. `build` tags the image with the full commit SHA and
+doesn't deploy it. `promote` is a separate live operation:
+
+- `app`: reuse the current standalone dashboard's host settings, replace the
+  container, and verify Docker and HTTP health. On a detected failure the script
+  attempts to restore the previous container. On success it retains the previous
+  container stopped for rollback.
+- `jobs`: check the Virtio-FS mount, config readability, Polars import and data
+  directory permissions in a network-disabled disposable container. Only after
+  the check succeeds, point `stock-analysis:scheduled` at the candidate image.
+  No refresh is started, and the systemd timers are unchanged.
+
+To roll back a script-built release, `promote` the previous SHA again. Keep the
+previous image and dashboard rollback container until the new version is accepted;
+older stopped containers and unused images can be removed separately with approval.
+Prior short-tag releases aren't accepted by the script; if needed for the first
+rollback, restore the retained container or the previous scheduled image in Portainer.
+If a request times out or the script is interrupted during promotion, inspect the
+target and any candidate/rollback containers in Portainer before retrying.
+
+**Locked keyring:** Ask the user to run `seahorse` in a WSL terminal, unlock the
+`home_lab` keyring, and confirm it is unlocked before retrying. Never ask for the
+password or API token, or switch deployment methods to bypass the prompt. If
+Portainer's certificate pin changes, stop and verify the new certificate separately.
+
+## Jobs image contract
 
 ## Layout inside the container
 

@@ -5,6 +5,9 @@
 		},
 		{
 			"path": "../edgartools"
+		},
+		{
+			"path": "../home-lab"
 		}
 	],
 	"settings": {
