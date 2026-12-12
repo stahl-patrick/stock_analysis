@@ -5,6 +5,7 @@ from datetime import date
 import polars as pl
 
 from stock_analysis.market_data.build_company_daily_prices import filter_company_daily_prices
+from stock_analysis.market_data.build_security_master import select_security_master_prices
 
 PRICE_COLUMNS = [
     "instrument_id",
@@ -27,11 +28,15 @@ def build_simulation_prices(
     ciks: list[str] | None = None,
     start_date: date | None = None,
     end_date: date | None = None,
+    security_master: pl.DataFrame | None = None,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """Build raw-price simulation rows with corporate actions, plus delisting outcomes.
 
     `raw_daily_prices` must hold one source on the raw basis. Company instruments are keyed by
-    10-digit CIK, the benchmark by its ticker.
+    10-digit CIK, the benchmark by its ticker. When `security_master` is provided, company bars
+    are resolved through `select_security_master_prices` (dated CIK intervals, including
+    delisted and renamed tickers, excluding ambiguous symbol reuse) instead of today's primary
+    series filter.
     """
     sources = raw_daily_prices["source"].unique().to_list()
     adjustments = raw_daily_prices["adjustment"].unique().to_list()
@@ -41,7 +46,13 @@ def build_simulation_prices(
         raise ValueError(f"raw_daily_prices must be on the raw basis, found {adjustments}")
     source = sources[0]
 
-    company = filter_company_daily_prices(raw_daily_prices)
+    company = (
+        select_security_master_prices(
+            raw_daily_prices, security_master, source=source, adjustment="raw"
+        )
+        if security_master is not None
+        else filter_company_daily_prices(raw_daily_prices)
+    )
     if ciks is not None:
         company = company.filter(pl.col("cik").cast(pl.String).str.zfill(10).is_in(
             [str(cik).zfill(10) for cik in ciks]

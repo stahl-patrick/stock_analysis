@@ -4,9 +4,11 @@ Daily OHLCV supports market screening and **LIMITED retrospective price research
 The regular source is Alpaca's **SIP** feed (consolidated volume from all US exchanges) for
 the primary ticker of every company with fundamentals, from 2016. Optional Stooq history
 before 2016 can be added ad hoc; its adjustment semantics are not verified and it is
-recorded as `unknown`. The universe is today's company dimension: the data are **not
+recorded as `unknown`. The universe is today's company dimension: the regular SIP refresh is **not
 point-in-time safe** or survivorship-free. Total returns from raw closes and corporate
-actions are a separate model ([corporate-actions.md](corporate-actions.md)).
+actions are a separate model ([corporate-actions.md](corporate-actions.md)), and dated
+ticker intervals plus raw-bar backfill for delisted/renamed securities live in
+[security-master.md](security-master.md).
 
 ## Acquisition
 

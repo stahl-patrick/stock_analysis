@@ -175,3 +175,73 @@ def test_invalid_inputs_raise() -> None:
     )
     with pytest.raises(ValueError, match="source"):
         build_simulation_prices(two_sources, _total_return(), _listing())
+
+
+def test_security_master_resolves_delisted_and_renamed_bars() -> None:
+    rows = [
+        # Predecessor and successor bars have no cik / primary flag on raw prices;
+        # security_master resolves both to CIK 0000000001 across the rename boundary.
+        _bar("OLD", D1, 10.0, cik=None, primary=False),
+        _bar("NEW", D2, 11.5, cik=None, primary=False),
+        # Ambiguous reused ticker must be excluded.
+        _bar("AMB", D1, 7.0, cik=None, primary=False),
+        _bar("IVV", D1, 300.0, instrument_type="ETF", primary=False),
+        _bar("IVV", D2, 301.0, instrument_type="ETF", primary=False),
+        _bar("IVV", D3, 302.0, instrument_type="ETF", primary=False),
+    ]
+    security_master = pl.DataFrame(
+        [
+            {
+                "cik": "0000000001",
+                "ticker": "OLD",
+                "company_ticker": "NEW",
+                "valid_from": None,
+                "valid_to": D1,
+                "status": "renamed",
+                "symbol_reused": False,
+                "mapping_confidence": "high",
+            },
+            {
+                "cik": "0000000001",
+                "ticker": "NEW",
+                "company_ticker": "NEW",
+                "valid_from": D2,
+                "valid_to": D3,
+                "status": "delisted",
+                "symbol_reused": False,
+                "mapping_confidence": "high",
+            },
+            {
+                "cik": "0000000002",
+                "ticker": "AMB",
+                "company_ticker": "AMB",
+                "valid_from": None,
+                "valid_to": None,
+                "status": "active",
+                "symbol_reused": True,
+                "mapping_confidence": "ambiguous",
+            },
+        ]
+    )
+    listing = _listing(
+        [
+            {
+                "ticker": "NEW",
+                "status": "delisted",
+                "end_date": D3,
+                "consideration_ambiguous": False,
+                "delisting_value": 12.5,
+            }
+        ]
+    )
+
+    prices, delistings = build_simulation_prices(
+        _prices(rows), _total_return(), listing, security_master=security_master
+    )
+    company_rows = prices.filter(pl.col("instrument_id") == "0000000001").sort("trade_date")
+    assert company_rows.select("ticker", "trade_date", "close").rows() == [
+        ("OLD", D1, 10.0),
+        ("NEW", D2, 11.5),
+    ]
+    assert "0000000002" not in prices["instrument_id"].to_list()
+    assert delistings.rows() == [("0000000001", "NEW", D3, 12.5, D2)]

@@ -10,8 +10,13 @@ tables derived from them with the raw daily bars of one price source. Written by
 (default `alpaca_sip`: the primary ticker of every company with fundamentals, plus `IVV`,
 from 2016). Delisting outcomes
 are fetched market-wide, but a delisted security only gets a `delisting_return` when its own
-last close is in the price data. This adds dividends and terminal payouts; it does **not**
-make the price universe survivorship-free or the history point-in-time. See
+last close is in the price data. Running `scripts/backfill_delisted_prices.py --fetch`
+backfills missing `raw` SIP bars for dated delisted/renamed intervals in
+`security_master.parquet` and rebuilds `total_return.parquet` and `listing_history.parquet`
+so newly priced delisted tickers populate `delisting_return`; see
+[security-master.md](security-master.md). This improves historical delisting coverage,
+but remaining limitations (2016 SIP start, SEC company reference coverage, unhandled
+spin-offs/rights) are documented in [security-master.md](security-master.md) and
 [../roadmap/todos.md](../roadmap/todos.md).
 
 ## `corporate_actions`
