@@ -11,13 +11,16 @@ fundamentals), market cap, FCF yield, MA200, price momentum, and price/liquidity
 filters are implemented; see [../data-models/market-data.md](../data-models/market-data.md).
 Alpaca corporate actions, daily total returns from raw closes, and market-wide
 delisting/merger outcomes are implemented for the priced universe; see
-[../data-models/corporate-actions.md](../data-models/corporate-actions.md). Remaining before
-research-grade backtesting:
+[../data-models/corporate-actions.md](../data-models/corporate-actions.md). A dated security
+master (`security_master.parquet`, handling rename chains, delisting bounds, and symbol reuse)
+and bounded Alpaca SIP raw-bar backfill for delisted/historical tickers (`scripts/backfill_delisted_prices.py`)
+are implemented; see [../data-models/security-master.md](../data-models/security-master.md).
+Remaining before research-grade backtesting:
 
+- run `scripts/backfill_delisted_prices.py --fetch` against Alpaca SIP and wire
+  `select_security_master_prices` into the backtest/simulation price loaders;
 - retain source/bar versions so later provider adjustments cannot rewrite history silently
   (lower priority: total returns are computed from raw closes and stored actions);
-- price a survivorship-free universe: raw bars for delisted securities and a dated
-  security master (CUSIP/symbol reuse) so historical membership can be reconstructed;
 - value spin-offs and rights (now flagged as unhandled, with null returns);
 - keep filing-triggered fast-track signals out of scope while prices are daily bars without
   filing-acceptance-time alignment.
@@ -61,11 +64,11 @@ rule before reading results, and confirm the 2022-onward holdout first.
 
 M&A deal volume is dropped: there is no reliable free dated source.
 
-1. **R1 + per-regime evaluation (no new data).** Build `market_regimes.parquet` (one row per
-   session: indicator value, binary state, observation date, source/basis). Join to rebalance
-   dates with the latest observation strictly before each date. Extend `evaluate_strategies`
-   to report IC, top-N returns and veto effects by regime next to the fixed subperiods, with
-   rebalance counts per regime. Flag that 6/12-month horizons overlap between quarters.
+1. ~~**R1 + per-regime evaluation (no new data).**~~ **Done.** `build_market_regimes`,
+   `attach_rebalance_regimes`, `scripts/refresh_market_regimes.py` (`market_regimes.parquet`),
+   and per-regime slices (`regime:r1_on`/`regime:r1_off`) + paired veto effects +
+   `horizons_overlap` in `evaluate_strategies` are implemented; see
+   [../data-models/market-regimes.md](../data-models/market-regimes.md).
 2. **Lynch × R1.** Report Lynch categories within each R1 regime once TODO-2 step 1 exists;
    expect very thin cells.
 3. **FRED loader for R2/R3.** One module writing raw series under `data/raw/fred/` with series

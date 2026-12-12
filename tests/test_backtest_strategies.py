@@ -200,3 +200,124 @@ def test_evaluation_separates_samples_and_excludes_incomplete_horizons() -> None
 
     assert set(portfolio["sample"]) == {"development", "holdout"}
     assert set(evaluation["sample"]) == {"development", "holdout"}
+
+
+def test_evaluation_reports_per_regime_slices_veto_effect_and_overlap_flag() -> None:
+    # Two rebalances (one r1_on, one r1_off) across 3m and 6m horizons.
+    # On each rebalance, CIK 1 has the top score but is forensic-vetoed; CIK 2 is unvetoed.
+    forward_returns = pl.DataFrame(
+        {
+            "sample": ["all"] * 16,
+            "strategy": (["quality"] * 4 + ["qvm"] * 4) * 2,
+            "strategy_date": [
+                date(2024, 3, 31),
+                date(2024, 3, 31),
+                date(2024, 6, 30),
+                date(2024, 6, 30),
+            ]
+            * 4,
+            "horizon_months": [3] * 8 + [6] * 8,
+            "cik": ["1", "2"] * 8,
+            "watchlist_score": [90.0, 50.0] * 8,
+            "forensic_veto": [True, False] * 8,
+            "above_moving_average_200d": [True, True] * 8,
+            "forward_return": [
+                # 3m quality: r1_on (vetoed CIK2=+0.15, unvetoed CIK1=+0.05 -> diff=+0.10)
+                #             r1_off (vetoed CIK2=+0.02, unvetoed CIK1=-0.08 -> diff=+0.10)
+                0.05, 0.15, -0.08, 0.02,
+                # 3m qvm: r1_on (vetoed=+0.20, unvetoed=+0.05), r1_off (vetoed=0.00, unvetoed=-0.10)
+                0.05, 0.20, -0.10, 0.00,
+                # 6m quality
+                0.10, 0.25, -0.05, 0.05,
+                # 6m qvm
+                0.10, 0.30, -0.05, 0.01,
+            ],
+            "eligible_universe_return": [0.05] * 16,
+            "benchmark_return": [0.04] * 16,
+        }
+    )
+    regimes = pl.DataFrame(
+        {
+            "observation_date": [date(2024, 3, 28), date(2024, 6, 28)],
+            "indicator": ["r1_market_trend", "r1_market_trend"],
+            "regime": ["r1_on", "r1_off"],
+        }
+    )
+
+    portfolio, evaluation = evaluate_strategies(
+        forward_returns, top_n=1, market_regimes=regimes
+    )
+
+    assert "r1_market_trend" in portfolio.columns
+    assert "r1_market_trend_observation_date" in portfolio.columns
+    assert set(portfolio.filter(pl.col("strategy_date") == date(2024, 3, 31))["r1_market_trend"]) == {"r1_on"}
+    assert set(portfolio.filter(pl.col("strategy_date") == date(2024, 6, 30))["r1_market_trend"]) == {"r1_off"}
+
+    subperiods = set(evaluation["subperiod"])
+    assert {"all", "2022-present", "regime:r1_on", "regime:r1_off"}.issubset(subperiods)
+    assert "regime:r1_unknown" not in subperiods
+
+    # Overlap flag: False for 3m, True for 6m
+    assert evaluation.filter(pl.col("horizon_months") == 3)["horizons_overlap"].to_list() == [
+        False
+    ] * evaluation.filter(pl.col("horizon_months") == 3).height
+    assert evaluation.filter(pl.col("horizon_months") == 6)["horizons_overlap"].to_list() == [
+        True
+    ] * evaluation.filter(pl.col("horizon_months") == 6).height
+
+    # Regime slice counts, returns, paired veto effect, and paired QVM - Quality
+    q_on_3m = evaluation.filter(
+        (pl.col("strategy") == "quality")
+        & (pl.col("variant") == "vetoed")
+        & (pl.col("horizon_months") == 3)
+        & (pl.col("subperiod") == "regime:r1_on")
+    ).row(0, named=True)
+    assert q_on_3m["quarter_count"] == 1
+    assert q_on_3m["top_100_return"] == pytest.approx(0.15)
+    assert q_on_3m["paired_vetoed_minus_unvetoed_return"] == pytest.approx(0.10)
+    assert q_on_3m["paired_qvm_minus_quality_return"] == pytest.approx(0.05)
+
+    q_off_3m = evaluation.filter(
+        (pl.col("strategy") == "quality")
+        & (pl.col("variant") == "vetoed")
+        & (pl.col("horizon_months") == 3)
+        & (pl.col("subperiod") == "regime:r1_off")
+    ).row(0, named=True)
+    assert q_off_3m["quarter_count"] == 1
+    assert q_off_3m["top_100_return"] == pytest.approx(0.02)
+    assert q_off_3m["paired_vetoed_minus_unvetoed_return"] == pytest.approx(0.10)
+    assert q_off_3m["paired_qvm_minus_quality_return"] == pytest.approx(-0.02)
+
+
+def test_evaluation_emits_unknown_regime_only_when_null_and_keeps_none_compat() -> None:
+    panel = build_rebalance_panel(
+        _features(),
+        _prices().filter(pl.col("cik").is_not_null()),
+        rebalance_dates=[date(2024, 6, 30)],
+        minimum_market_cap=0.0,
+    )
+    returns = add_forward_returns(
+        add_strategy_scores(panel), _prices(), source="stooq", adjustment="unknown", horizons=(3,)
+    )
+
+    # Backward compatibility with market_regimes=None
+    portfolio_none, eval_none = evaluate_strategies(returns, top_n=1)
+    assert "r1_market_trend" not in portfolio_none.columns
+    assert not any(sp.startswith("regime:") for sp in eval_none["subperiod"].to_list())
+    assert "horizons_overlap" in eval_none.columns
+    assert "paired_vetoed_minus_unvetoed_return" in eval_none.columns
+
+    # When regime table starts after strategy_date, rebalance gets null -> regime:r1_unknown
+    later_regimes = pl.DataFrame(
+        {
+            "observation_date": [date(2024, 6, 30)],
+            "indicator": ["r1_market_trend"],
+            "regime": ["r1_on"],
+        }
+    )
+    portfolio_unk, eval_unk = evaluate_strategies(
+        returns, top_n=1, market_regimes=later_regimes
+    )
+    assert portfolio_unk["r1_market_trend"].null_count() == portfolio_unk.height
+    assert "regime:r1_unknown" in set(eval_unk["subperiod"])
+    assert "regime:r1_on" not in set(eval_unk["subperiod"])

@@ -7,12 +7,18 @@ from typing import Any, Iterable
 
 import polars as pl
 
+from stock_analysis.market_data.build_market_regimes import (
+    R1_INDICATOR,
+    attach_rebalance_regimes,
+)
+
 _BIAS_COLUMNS = {
     "point_in_time_safe": False,
     "total_return": False,
     "survivorship_controlled": False,
     "restatement_controlled": False,
 }
+_REGIME_SLICE_ORDER = ("regime:r1_on", "regime:r1_off", "regime:r1_unknown")
 
 
 def _mean(values: Iterable[float | None]) -> float | None:
@@ -99,10 +105,38 @@ def _variant_rows(rows: list[dict[str, Any]], variant: str) -> list[dict[str, An
     return rows
 
 
+def _regime_slice(regime: str | None) -> str:
+    if regime is None:
+        return "regime:r1_unknown"
+    return f"regime:{regime}"
+
+
+def _evaluation_slices(
+    rows: list[dict[str, Any]],
+    *,
+    include_regimes: bool,
+) -> list[tuple[str, list[dict[str, Any]]]]:
+    slices: list[tuple[str, list[dict[str, Any]]]] = [("all", rows)]
+    for period in sorted({row["subperiod"] for row in rows}):
+        slices.append((period, [row for row in rows if row["subperiod"] == period]))
+    if include_regimes:
+        by_regime: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for row in rows:
+            by_regime[_regime_slice(row.get(R1_INDICATOR))].append(row)
+        ordered_keys = [key for key in _REGIME_SLICE_ORDER if key in by_regime]
+        ordered_keys.extend(
+            sorted(key for key in by_regime if key not in _REGIME_SLICE_ORDER)
+        )
+        for key in ordered_keys:
+            slices.append((key, by_regime[key]))
+    return slices
+
+
 def evaluate_strategies(
     forward_returns: pl.DataFrame,
     *,
     top_n: int = 100,
+    market_regimes: pl.DataFrame | None = None,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
     """Return quarterly portfolio diagnostics and aggregated evaluation metrics."""
     required = {
@@ -214,20 +248,26 @@ def evaluate_strategies(
             portfolio_rows.append(row)
 
     portfolio = pl.DataFrame(portfolio_rows)
-    evaluation_rows: list[dict[str, Any]] = []
     if portfolio.is_empty():
         return portfolio, pl.DataFrame()
+
+    include_regimes = market_regimes is not None
+    if market_regimes is not None:
+        portfolio = attach_rebalance_regimes(
+            portfolio,
+            market_regimes,
+            date_column="strategy_date",
+            indicator=R1_INDICATOR,
+        )
+
+    evaluation_rows: list[dict[str, Any]] = []
     for (sample, strategy, variant, horizon), group_frame in portfolio.group_by(
         ["sample", "strategy", "variant", "horizon_months"], maintain_order=True
     ):
         group_rows = group_frame.to_dicts()
-        periods = sorted({row["subperiod"] for row in group_rows})
-        for period in ["all", *periods]:
-            period_rows = (
-                group_rows
-                if period == "all"
-                else [row for row in group_rows if row["subperiod"] == period]
-            )
+        for period, period_rows in _evaluation_slices(
+            group_rows, include_regimes=include_regimes
+        ):
             ic_values = [row["rank_ic"] for row in period_rows]
             spread_values = [row["q5_q1_spread"] for row in period_rows]
             top_returns = [row["top_100_return"] for row in period_rows]
@@ -263,6 +303,7 @@ def evaluate_strategies(
                     "strategy": strategy,
                     "variant": variant,
                     "horizon_months": horizon,
+                    "horizons_overlap": horizon > 3,
                     "subperiod": period,
                     "quarter_count": len(period_rows),
                     "mean_rank_ic": _mean(ic_values),
@@ -319,66 +360,130 @@ def evaluate_strategies(
                 }
             )
     evaluation = pl.DataFrame(evaluation_rows)
-    paired = (
-        portfolio.filter(pl.col("variant") == "vetoed")
-        .pivot(
-            on="strategy",
-            index=["sample", "strategy_date", "horizon_months"],
-            values="top_100_return",
-            aggregate_function="first",
+
+    regime_index_col = [R1_INDICATOR] if include_regimes else []
+    paired_base = portfolio
+    if include_regimes:
+        paired_base = portfolio.with_columns(
+            pl.col(R1_INDICATOR).fill_null("__null__").alias("_regime_key")
         )
-        .with_columns((pl.col("qvm") - pl.col("quality")).alias("paired_qvm_minus_quality"))
-        if {"quality", "qvm"}.issubset(set(portfolio["strategy"].unique()))
-        else pl.DataFrame()
-    )
-    if not paired.is_empty():
-        paired_rows = paired.to_dicts()
-        paired_stats: dict[
-            tuple[str, int, str], tuple[float | None, float | None]
-        ] = {}
-        for sample in paired["sample"].unique().to_list():
-            sample_rows = [row for row in paired_rows if row["sample"] == sample]
-            for horizon in paired["horizon_months"].unique().to_list():
-                horizon_rows = [
-                    row for row in sample_rows if row["horizon_months"] == horizon
-                ]
-                for period in [
-                    "all",
-                    *sorted(
-                        {
-                            _subperiod(row["strategy_date"].year)
-                            for row in horizon_rows
-                        }
-                    ),
-                ]:
-                    values = [
-                        row["paired_qvm_minus_quality"]
-                        for row in horizon_rows
-                        if period == "all"
-                        or _subperiod(row["strategy_date"].year) == period
-                    ]
-                    paired_stats[(sample, horizon, period)] = (
-                        _mean(values),
-                        _t_stat(values),
-                    )
-        evaluation = evaluation.with_columns(
-            pl.struct("sample", "horizon_months", "subperiod")
-            .map_elements(
-                lambda row: paired_stats.get(
-                    (row["sample"], row["horizon_months"], row["subperiod"]),
-                    (None, None),
-                )[0],
-                return_dtype=pl.Float64,
+        regime_index_col = ["_regime_key"]
+
+    if {"quality", "qvm"}.issubset(set(portfolio["strategy"].unique())):
+        paired_qvm = (
+            paired_base.filter(pl.col("variant") == "vetoed")
+            .pivot(
+                on="strategy",
+                index=["sample", "strategy_date", "horizon_months", "subperiod", *regime_index_col],
+                values="top_100_return",
+                aggregate_function="first",
             )
-            .alias("paired_qvm_minus_quality_return"),
-            pl.struct("sample", "horizon_months", "subperiod")
-            .map_elements(
-                lambda row: paired_stats.get(
-                    (row["sample"], row["horizon_months"], row["subperiod"]),
-                    (None, None),
-                )[1],
-                return_dtype=pl.Float64,
+            .with_columns(
+                (pl.col("qvm") - pl.col("quality")).alias("paired_qvm_minus_quality")
             )
-            .alias("paired_qvm_minus_quality_t_stat"),
         )
+        if include_regimes:
+            paired_qvm = paired_qvm.with_columns(
+                pl.when(pl.col("_regime_key") == "__null__")
+                .then(pl.lit(None, dtype=pl.String))
+                .otherwise(pl.col("_regime_key"))
+                .alias(R1_INDICATOR)
+            )
+        qvm_stat_rows: list[dict[str, Any]] = []
+        for (sample, horizon), grp in paired_qvm.group_by(
+            ["sample", "horizon_months"], maintain_order=True
+        ):
+            for period, slice_rows in _evaluation_slices(
+                grp.to_dicts(), include_regimes=include_regimes
+            ):
+                values = [row["paired_qvm_minus_quality"] for row in slice_rows]
+                qvm_stat_rows.append(
+                    {
+                        "sample": sample,
+                        "horizon_months": horizon,
+                        "subperiod": period,
+                        "paired_qvm_minus_quality_return": _mean(values),
+                        "paired_qvm_minus_quality_t_stat": _t_stat(values),
+                    }
+                )
+        qvm_stats_df = pl.DataFrame(
+            qvm_stat_rows,
+            schema={
+                "sample": pl.String,
+                "horizon_months": pl.Int64,
+                "subperiod": pl.String,
+                "paired_qvm_minus_quality_return": pl.Float64,
+                "paired_qvm_minus_quality_t_stat": pl.Float64,
+            },
+        )
+        evaluation = evaluation.join(
+            qvm_stats_df,
+            on=["sample", "horizon_months", "subperiod"],
+            how="left",
+        )
+
+    if {"vetoed", "unvetoed"}.issubset(set(portfolio["variant"].unique())):
+        paired_veto = (
+            paired_base.filter(pl.col("variant").is_in(["vetoed", "unvetoed"]))
+            .pivot(
+                on="variant",
+                index=[
+                    "sample",
+                    "strategy",
+                    "strategy_date",
+                    "horizon_months",
+                    "subperiod",
+                    *regime_index_col,
+                ],
+                values="top_100_return",
+                aggregate_function="first",
+            )
+            .with_columns(
+                (pl.col("vetoed") - pl.col("unvetoed")).alias(
+                    "paired_vetoed_minus_unvetoed"
+                )
+            )
+        )
+        if include_regimes:
+            paired_veto = paired_veto.with_columns(
+                pl.when(pl.col("_regime_key") == "__null__")
+                .then(pl.lit(None, dtype=pl.String))
+                .otherwise(pl.col("_regime_key"))
+                .alias(R1_INDICATOR)
+            )
+        veto_stat_rows: list[dict[str, Any]] = []
+        for (sample, strategy, horizon), grp in paired_veto.group_by(
+            ["sample", "strategy", "horizon_months"], maintain_order=True
+        ):
+            for period, slice_rows in _evaluation_slices(
+                grp.to_dicts(), include_regimes=include_regimes
+            ):
+                values = [row["paired_vetoed_minus_unvetoed"] for row in slice_rows]
+                veto_stat_rows.append(
+                    {
+                        "sample": sample,
+                        "strategy": strategy,
+                        "horizon_months": horizon,
+                        "subperiod": period,
+                        "paired_vetoed_minus_unvetoed_return": _mean(values),
+                        "paired_vetoed_minus_unvetoed_t_stat": _t_stat(values),
+                    }
+                )
+        veto_stats_df = pl.DataFrame(
+            veto_stat_rows,
+            schema={
+                "sample": pl.String,
+                "strategy": pl.String,
+                "horizon_months": pl.Int64,
+                "subperiod": pl.String,
+                "paired_vetoed_minus_unvetoed_return": pl.Float64,
+                "paired_vetoed_minus_unvetoed_t_stat": pl.Float64,
+            },
+        )
+        evaluation = evaluation.join(
+            veto_stats_df,
+            on=["sample", "strategy", "horizon_months", "subperiod"],
+            how="left",
+        )
+
     return portfolio, evaluation
