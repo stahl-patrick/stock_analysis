@@ -73,6 +73,12 @@ def add_strategy_state(
     run_broken = (is_evaluated & ~pl.col("below_exit")).cum_sum().over("cik")
     below_evaluated = (is_evaluated & pl.col("below_exit")).cast(pl.UInt32)
 
+    trend_exit = (
+        pl.col("below_ma50").fill_null(False)
+        if definition.exit_on_below_ma50 and "below_ma50" in session_scores.columns
+        else pl.lit(False)
+    )
+
     return (
         session_scores.sort("cik", "as_of_date")
         .with_columns(
@@ -91,7 +97,7 @@ def add_strategy_state(
         )
         .with_columns(
             pl.when(pl.col("_is_evaluated"))
-            .then(pl.col("_below_run") >= definition.exit_confirmation)
+            .then((pl.col("_below_run") >= definition.exit_confirmation) | trend_exit)
             .alias("exit_confirmed")
         )
         .with_columns(

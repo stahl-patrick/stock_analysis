@@ -8,7 +8,20 @@ import polars as pl
 import pytest
 
 from stock_analysis.backtest import add_strategy_scores, build_rebalance_panel
-from stock_analysis.strategies import GROWTH_V1, QUALITY_V1, QVM_V1, score_strategy_sessions
+from stock_analysis.strategies import (
+    CANNIBAL_V1,
+    GROWTH_V1,
+    MOMENTUM_V1,
+    QUALITY_V1,
+    QVM_TREND_V1,
+    QVM_V1,
+    STRATEGY_DEFINITIONS,
+    SWING_V1,
+    SWING_V2,
+    VALUE_FSCORE_V1,
+    add_strategy_state,
+    score_strategy_sessions,
+)
 from stock_analysis.watchlist.score_watchlist_strategies import QUALITY_WEIGHTS
 
 D = date(2024, 9, 30)
@@ -273,3 +286,407 @@ def test_growth_scores_gates_and_severe_only_veto() -> None:
         0.35 * 1.0 + 0.30 * 3 / 5 + 0.15 * 3 / 5 + 0.10 * 3.5 / 6 + 0.10 * 3 / 5
     )
     assert result["score_percentile"][0] == 1.0
+
+
+def _regimes(rows: list[tuple[date, str]]) -> pl.DataFrame:
+    return pl.DataFrame(
+        [
+            {"observation_date": d, "indicator": "r1_market_trend", "regime": regime}
+            for d, regime in rows
+        ]
+    )
+
+
+def test_qvm_trend_requires_and_applies_r1_market_brake() -> None:
+    definition = replace(QVM_TREND_V1, minimum_market_cap=0.0)
+    features = _features(
+        [
+            {"cik": "1", "fcf_ttm": 100.0, "gross_profitability": 0.9},
+            {"cik": "2", "fcf_ttm": 50.0, "gross_profitability": 0.2},
+        ]
+    )
+    d1, d2 = D, D + timedelta(days=1)
+    rows = [
+        {"cik": cik, "ticker": f"T{cik}", "trade_date": d, "close": 10.0}
+        for cik in ("1", "2")
+        for d in (d1, d2)
+    ]
+    adjusted, raw = _prices(rows)
+
+    with pytest.raises(ValueError, match="market_regimes"):
+        score_strategy_sessions(definition, features, adjusted, raw)
+
+    # R1 is attached strictly before trade_date: d1 sees (d1 - 1) = r1_on, d2 sees d1 = r1_off.
+    regimes = _regimes([(d1 - timedelta(days=1), "r1_on"), (d1, "r1_off")])
+    result = score_strategy_sessions(definition, features, adjusted, raw, market_regimes=regimes)
+    qvm_baseline = score_strategy_sessions(
+        replace(QVM_V1, minimum_market_cap=0.0), features, adjusted, raw
+    )
+
+    day1 = result.filter(pl.col("as_of_date") == d1).sort("cik")
+    day2 = result.filter(pl.col("as_of_date") == d2).sort("cik")
+    assert day1["entry_gate"].to_list() == [True, True]
+    assert day2["entry_gate"].to_list() == [False, False]
+    assert day1["strategy_score"].to_list() == pytest.approx(
+        qvm_baseline.filter(pl.col("as_of_date") == d1).sort("cik")["strategy_score"].to_list()
+    )
+
+
+def test_momentum_sector_quality_ma50_gates_and_below_ma50_exit() -> None:
+    definition = replace(
+        MOMENTUM_V1,
+        minimum_market_cap=0.0,
+        minimum_median_dollar_volume=0.0,
+        enter_percentile=0.50,
+        exit_percentile=0.20,
+    )
+    first = date(2024, 6, 1)
+    n_days = 66  # indices 0..65; day 64 has valid 63d ret/vol, day 65 tests below_ma50 exit
+    eval_day = first + timedelta(days=64)
+    exit_day = first + timedelta(days=65)
+
+    # Helper to build a smooth upward series with small alternating noise so vol_63d > 0.
+    def _series(start_p: float, end_p: float, *, spike_last: float | None = None, drop_exit: float | None = None) -> list[float]:
+        prices = [
+            start_p + (end_p - start_p) * (i / 64.0) + (0.05 if i % 2 == 0 else -0.05)
+            for i in range(65)
+        ]
+        if spike_last is not None:
+            prices[-1] = spike_last
+        prices.append(drop_exit if drop_exit is not None else prices[-1] * 1.005)
+        return prices
+
+    # 4 sectors: S1 (best), S2 (2nd), S3 (3rd), S4 (4th, excluded by top_sector_count=3).
+    # cik 1 (S1, high quality, passes all gates on eval_day, drops below MA50 on exit_day)
+    # cik 2 (S1, low quality -> blocked by minimum_quality_percentile=0.50)
+    # cik 3 (S2, overextended > 20% above MA20 -> blocked by max_extension_above_ma20)
+    # cik 4 (S3, minor red flag only -> still passes, no veto)
+    # cik 5 (S4, 4th sector -> blocked by top_sector_count=3, plus severe red flag veto)
+    series_by_cik = {
+        "1": _series(10.0, 15.0, drop_exit=10.0),
+        "2": _series(10.0, 14.5),
+        "3": _series(10.0, 13.0, spike_last=20.0),
+        "4": _series(10.0, 12.0),
+        "5": _series(10.0, 11.0),
+    }
+    severe_defaults = {
+        "beneish_m_score_flag": False,
+        "altman_z_score_flag": False,
+        "cfo_ni_divergence_flag": False,
+    }
+    features = _features(
+        [
+            {
+                **severe_defaults,
+                "cik": "1",
+                "sector": "S1",
+                "gross_profitability": 0.9,
+                "fcf_margin": 0.9,
+                "piotroski_f_score": 9.0,
+                "roa_ttm": 0.9,
+                "revenue_acceleration": 0.9,
+            },
+            {
+                **severe_defaults,
+                "cik": "2",
+                "sector": "S1",
+                "gross_profitability": 0.05,
+                "fcf_margin": 0.05,
+                "piotroski_f_score": 1.0,
+                "roa_ttm": 0.05,
+                "revenue_acceleration": 0.05,
+            },
+            {**severe_defaults, "cik": "3", "sector": "S2"},
+            {**severe_defaults, "cik": "4", "sector": "S3", "sloan_accruals_flag": True},
+            {**severe_defaults, "cik": "5", "sector": "S4", "beneish_m_score_flag": True},
+        ]
+    )
+    price_rows: list[dict[str, object]] = []
+    for cik, closes in series_by_cik.items():
+        for i, close in enumerate(closes):
+            price_rows.append(
+                {
+                    "cik": cik,
+                    "ticker": f"T{cik}",
+                    "trade_date": first + timedelta(days=i),
+                    "close": close,
+                    "moving_average_200d": 9.0,
+                }
+            )
+    adjusted, raw = _prices(price_rows)
+    regimes = _regimes([(first, "r1_on")])
+
+    result = score_strategy_sessions(
+        definition,
+        features,
+        adjusted,
+        raw,
+        start_date=eval_day,
+        end_date=exit_day,
+        market_regimes=regimes,
+    )
+    day_eval = result.filter(pl.col("as_of_date") == eval_day).sort("cik")
+    # Strategy score is strictly ret_63d / vol_63d (not blended with quality_score).
+    expected_scores = [
+        r["ret_63d"] / r["vol_63d"] for r in day_eval.iter_rows(named=True)
+    ]
+    assert day_eval["strategy_score"].to_list() == pytest.approx(expected_scores)
+    assert day_eval["entry_gate"].to_list() == [True, False, False, True, False]
+    assert day_eval["forensic_veto"].to_list() == [False, False, False, False, True]
+    assert day_eval["below_ma50"].to_list() == [False, False, False, False, False]
+
+    # On exit_day, cik 1 closes at 10.0 (below its ~13.0 MA50) -> below_ma50 triggers exit.
+    state = add_strategy_state(definition, result)
+    cik1_state = state.filter(pl.col("cik") == "1").sort("as_of_date")
+    assert cik1_state["thesis_active"].to_list() == [True, False]
+    assert cik1_state["below_ma50"].to_list() == [False, True]
+    assert cik1_state["exit_confirmed"].to_list() == [False, True]
+
+
+def test_swing_pullback_and_reversal_gate() -> None:
+    definition = replace(
+        SWING_V1,
+        minimum_market_cap=0.0,
+        minimum_median_dollar_volume=0.0,
+    )
+    first = date(2024, 6, 1)
+    eval_day = first + timedelta(days=64)
+
+    # Base uptrend reaching 20.0 on day 60, then pulling back 5-10% (18.0..19.0) while > MA50 (~15).
+    base = [10.0 + 10.0 * (i / 60.0) + (0.04 if i % 2 == 0 else -0.04) for i in range(61)]
+    # cik 1: pulls back to 18.2 on day 63, then reverses to 18.8 (> prior_high 18.4) -> 6% pullback, passes!
+    c1 = [*base, 19.2, 18.6, 18.2, 18.8]
+    # cik 2: pulls back to 18.8 (6% pullback) but lower than prior_high (19.0) and below MA10 -> no reversal!
+    c2 = [*base, 19.6, 19.3, 19.0, 18.8]
+    # cik 3: shallow 2% pullback (19.6) -> outside [0.05, 0.10]!
+    c3 = [*base, 19.8, 19.7, 19.5, 19.6]
+
+    severe_defaults = {
+        "beneish_m_score_flag": False,
+        "altman_z_score_flag": False,
+        "cfo_ni_divergence_flag": False,
+    }
+    features = _features(
+        [
+            {**severe_defaults, "cik": "1"},
+            {**severe_defaults, "cik": "2"},
+            {**severe_defaults, "cik": "3"},
+        ]
+    )
+    price_rows = []
+    for cik, closes in (("1", c1), ("2", c2), ("3", c3)):
+        for i, close in enumerate(closes):
+            price_rows.append(
+                {
+                    "cik": cik,
+                    "ticker": f"T{cik}",
+                    "trade_date": first + timedelta(days=i),
+                    "close": close,
+                    "high": close + 0.1,
+                    "moving_average_200d": 9.0,
+                }
+            )
+    adjusted, raw = _prices(price_rows)
+
+    on_result = score_strategy_sessions(
+        definition,
+        features,
+        adjusted,
+        raw,
+        start_date=eval_day,
+        end_date=eval_day,
+        market_regimes=_regimes([(first, "r1_on")]),
+    ).sort("cik")
+    assert on_result["entry_gate"].to_list() == [True, False, False]
+    assert on_result["pullback_from_20d_high"][0] == pytest.approx((20.14 - 18.8) / 20.14)
+
+    off_result = score_strategy_sessions(
+        definition,
+        features,
+        adjusted,
+        raw,
+        start_date=eval_day,
+        end_date=eval_day,
+        market_regimes=_regimes([(first, "r1_off")]),
+    ).sort("cik")
+    assert off_result["entry_gate"].to_list() == [False, False, False]
+
+
+def test_swing_v2_stricter_gates_reject_loose_v1_signals() -> None:
+    assert STRATEGY_DEFINITIONS["swing@v2"] is SWING_V2
+    assert SWING_V2.minimum_quality_percentile == 0.70
+    assert SWING_V2.top_sector_count == 3
+    with pytest.raises(ValueError, match="max_atr_pct"):
+        replace(SWING_V2, max_atr_pct=0.0)
+
+    v1 = replace(SWING_V1, minimum_market_cap=0.0, minimum_median_dollar_volume=0.0)
+    v2 = replace(
+        SWING_V2,
+        minimum_market_cap=0.0,
+        minimum_median_dollar_volume=0.0,
+        minimum_quality_percentile=0.50,
+    )
+    first = date(2024, 6, 1)
+    eval_day = first + timedelta(days=64)
+
+    fast_base = [
+        10.0 + 9.0 * (i / 54.0) + (0.02 if i % 2 == 0 else -0.02) for i in range(55)
+    ]
+    slow_base = [
+        16.5 + 2.5 * (i / 54.0) + (0.02 if i % 2 == 0 else -0.02) for i in range(55)
+    ]
+    clean_tail = [20.0, 19.4, 18.8, 18.4, 18.2, 18.1, 18.0, 18.0, 18.1, 18.8]
+    below_ma10_tail = [20.0, 19.9, 19.8, 19.6, 19.4, 19.0, 18.6, 18.3, 18.2, 18.6]
+
+    # All 6 companies pass swing@v1; only cik 1 passes all swing@v2 gates:
+    # 1: clean setup
+    # 2: fails relative strength (ret_63d < benchmark_ret_63d)
+    # 3: fails volume contraction (_vol_5d >= _vol_20d)
+    # 4: fails strict reversal (close > prior_high but close <= MA10)
+    # 5: fails strict reversal (intraday low < MA50 * 0.98)
+    # 6: fails ATR% cap (_atr_14 / close > 0.04)
+    closes_by_cik = {
+        "1": [*fast_base, *clean_tail],
+        "2": [*slow_base, *clean_tail],
+        "3": [*fast_base, *clean_tail],
+        "4": [*fast_base, *below_ma10_tail],
+        "5": [*fast_base, *clean_tail],
+        "6": [*fast_base, *clean_tail],
+    }
+
+    severe_defaults = {
+        "beneish_m_score_flag": False,
+        "altman_z_score_flag": False,
+        "cfo_ni_divergence_flag": False,
+    }
+    features = _features([{**severe_defaults, "cik": cik} for cik in "123456"])
+
+    price_rows: list[dict[str, object]] = []
+    for cik, closes in closes_by_cik.items():
+        for i, close in enumerate(closes):
+            low = close - 0.1
+            if cik == "5" and i == 64:
+                low = 15.0
+            elif cik == "6" and i >= 50:
+                low = close - 1.2
+            volume = 1000.0 if i < 60 else (2000.0 if cik == "3" else 500.0)
+            price_rows.append(
+                {
+                    "cik": cik,
+                    "ticker": f"T{cik}",
+                    "trade_date": first + timedelta(days=i),
+                    "close": close,
+                    "high": close + 0.1,
+                    "low": low,
+                    "volume": volume,
+                    "moving_average_200d": 9.0,
+                }
+            )
+    adjusted, raw = _prices(price_rows)
+
+    # Benchmark gains ~30% over 63 sessions (observed strictly before eval_day).
+    regimes = pl.DataFrame(
+        [
+            {
+                "observation_date": first + timedelta(days=i),
+                "indicator": "r1_market_trend",
+                "regime": "r1_on",
+                "benchmark_close": 100.0 + 30.0 * (i / 63.0),
+            }
+            for i in range(65)
+        ]
+    )
+
+    v1_result = score_strategy_sessions(
+        v1,
+        features,
+        adjusted,
+        raw,
+        start_date=eval_day,
+        end_date=eval_day,
+        market_regimes=regimes,
+    ).sort("cik")
+    assert v1_result["entry_gate"].to_list() == [True, True, True, True, True, True]
+
+    v2_result = score_strategy_sessions(
+        v2,
+        features,
+        adjusted,
+        raw,
+        start_date=eval_day,
+        end_date=eval_day,
+        market_regimes=regimes,
+    ).sort("cik")
+    assert v2_result["entry_gate"].to_list() == [True, False, False, False, False, False]
+
+
+def test_value_fscore_scores_and_gates() -> None:
+    definition = replace(VALUE_FSCORE_V1, minimum_market_cap=0.0)
+    severe_defaults = {
+        "beneish_m_score_flag": False,
+        "altman_z_score_flag": False,
+        "cfo_ni_divergence_flag": False,
+    }
+    features = _features(
+        [
+            {**severe_defaults, "cik": "1", "fcf_ttm": 200.0, "piotroski_f_score": 8.0},
+            {**severe_defaults, "cik": "2", "fcf_ttm": 100.0, "piotroski_f_score": 6.0},
+            {**severe_defaults, "cik": "3", "fcf_ttm": -50.0, "piotroski_f_score": 9.0},
+            {**severe_defaults, "cik": "4", "fcf_ttm": 150.0, "piotroski_f_score": None},
+            {
+                **severe_defaults,
+                "cik": "5",
+                "fcf_ttm": 120.0,
+                "piotroski_f_score": 7.0,
+                "altman_z_score_flag": True,
+            },
+        ]
+    )
+    rows = [row for cik in "12345" for row in _sessions(cik, [10.0], D)]
+    adjusted, raw = _prices(rows)
+
+    result = score_strategy_sessions(definition, features, adjusted, raw).sort("cik")
+
+    assert result["strategy_eligible"].to_list() == [True, True, True, False, True]
+    assert result["entry_gate"].to_list() == [True, False, False, False, True]
+    assert result["forensic_veto"].to_list() == [False, False, False, False, True]
+    # cik 1 has highest fcf_yield (5/5 = 1.0) and 2nd highest f_score (3/4 = 0.75).
+    assert result["strategy_score"][0] == pytest.approx(0.60 * 1.0 + 0.40 * 0.75)
+
+
+def test_cannibal_scores_and_gates() -> None:
+    definition = replace(CANNIBAL_V1, minimum_market_cap=0.0)
+    severe_defaults = {
+        "beneish_m_score_flag": False,
+        "altman_z_score_flag": False,
+        "cfo_ni_divergence_flag": False,
+    }
+    # net_share_issuance > 0 means buybacks (falling share count); < 0 means dilution.
+    features = _features(
+        [
+            {**severe_defaults, "cik": "1", "fcf_ttm": 200.0, "net_share_issuance": 0.08},
+            {**severe_defaults, "cik": "2", "fcf_ttm": 100.0, "net_share_issuance": 0.01},
+            {**severe_defaults, "cik": "3", "fcf_ttm": -20.0, "net_share_issuance": 0.05},
+            {**severe_defaults, "cik": "4", "fcf_ttm": 150.0, "net_share_issuance": None},
+            {
+                **severe_defaults,
+                "cik": "5",
+                "fcf_ttm": 120.0,
+                "net_share_issuance": 0.04,
+                "cfo_ni_divergence_flag": True,
+            },
+            {**severe_defaults, "cik": "6", "fcf_ttm": 180.0, "net_share_issuance": -0.05},
+        ]
+    )
+    rows = [row for cik in "123456" for row in _sessions(cik, [10.0], D)]
+    adjusted, raw = _prices(rows)
+
+    result = score_strategy_sessions(definition, features, adjusted, raw).sort("cik")
+
+    assert result["strategy_eligible"].to_list() == [True, True, True, False, True, True]
+    assert result["entry_gate"].to_list() == [True, False, False, False, True, False]
+    assert result["forensic_veto"].to_list() == [False, False, False, False, True, False]
+    # cik 1 has highest buyback (0.08 -> 5/5 = 1.0) and highest fcf_yield (6/6 = 1.0).
+    assert result["strategy_score"][0] == pytest.approx(1.0)
+    # cik 6 (diluter, -0.05) ranks lowest on buybacks despite strong FCF yield.
+    assert result["strategy_score"][5] < result["strategy_score"][0]

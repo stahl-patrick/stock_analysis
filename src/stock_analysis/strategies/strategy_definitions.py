@@ -69,6 +69,21 @@ class StrategyDefinition:
     growth_weights: Mapping[str, float] | None = None
     minimum_revenue_growth: float | None = None
     require_positive_operating_cash_flow: bool = False
+    # S11 (momentum), S12 (swing), and factor-strategy gates.
+    require_market_regime_on: bool = False
+    minimum_quality_percentile: float | None = None
+    top_sector_count: int | None = None
+    require_above_ma50: bool = False
+    exit_on_below_ma50: bool = False
+    max_extension_above_ma20: float | None = None
+    swing_pullback_min: float | None = None
+    swing_pullback_max: float | None = None
+    require_relative_strength: bool = False
+    require_volume_contraction: bool = False
+    require_strict_reversal: bool = False
+    max_atr_pct: float | None = None
+    minimum_piotroski_f_score: int | None = None
+    minimum_net_share_issuance: float | None = None
 
     def __post_init__(self) -> None:
         if (self.strategy_id == "growth") != bool(self.growth_weights):
@@ -91,6 +106,14 @@ class StrategyDefinition:
                 raise ValueError(
                     f"exit_veto_flag_columns must be a subset of red_flag_columns: {sorted(unknown)}"
                 )
+        if self.minimum_quality_percentile is not None and not (
+            0.0 <= self.minimum_quality_percentile <= 1.0
+        ):
+            raise ValueError("minimum_quality_percentile must be in [0, 1]")
+        if self.top_sector_count is not None and self.top_sector_count < 1:
+            raise ValueError("top_sector_count must be at least 1")
+        if self.max_atr_pct is not None and self.max_atr_pct <= 0:
+            raise ValueError("max_atr_pct must be positive")
 
     @property
     def key(self) -> str:
@@ -150,9 +173,130 @@ GROWTH_V1 = StrategyDefinition(
     require_positive_operating_cash_flow=True,
 )
 
+# S11 momentum@v1: sector + volatility-adjusted 63d company momentum with hard quality/forensic
+# veto and R1 market brake (IVV > MA200). See docs/strategies/strategies.md (S11).
+MOMENTUM_V1 = StrategyDefinition(
+    strategy_id="momentum",
+    version="v1",
+    quality_weights=MappingProxyType(dict(QUALITY_WEIGHTS)),
+    block_weights=None,
+    red_flag_columns=SEVERE_RED_FLAG_COLUMNS,
+    exit_veto_flag_columns=SEVERE_RED_FLAG_COLUMNS,
+    exit_trigger="session",
+    exit_confirmation=5,
+    minimum_median_dollar_volume=10_000_000.0,
+    enter_percentile=0.90,
+    exit_percentile=0.50,
+    require_above_moving_average_200d=True,
+    require_market_regime_on=True,
+    minimum_quality_percentile=0.50,
+    top_sector_count=3,
+    require_above_ma50=True,
+    exit_on_below_ma50=True,
+    max_extension_above_ma20=0.20,
+)
+
+# S12 swing@v1 (Variant A): 5-10% pullbacks in confirmed quality uptrends with reversal close
+# and R1 market filter. Evaluated both in portfolio simulation and with tactical ATR/R exits.
+SWING_V1 = StrategyDefinition(
+    strategy_id="swing",
+    version="v1",
+    quality_weights=MappingProxyType(dict(QUALITY_WEIGHTS)),
+    block_weights=None,
+    red_flag_columns=SEVERE_RED_FLAG_COLUMNS,
+    exit_veto_flag_columns=SEVERE_RED_FLAG_COLUMNS,
+    exit_trigger="session",
+    exit_confirmation=1,
+    minimum_median_dollar_volume=20_000_000.0,
+    enter_percentile=0.50,
+    exit_percentile=0.0,
+    require_above_moving_average_200d=True,
+    require_market_regime_on=True,
+    minimum_quality_percentile=0.50,
+    require_above_ma50=True,
+    exit_on_below_ma50=True,
+    swing_pullback_min=0.05,
+    swing_pullback_max=0.10,
+)
+
+# S12 swing@v2: stricter quality/sector/relative-strength/volume-contraction/strict-reversal
+# and ATR% cap filters on top of swing@v1.
+SWING_V2 = StrategyDefinition(
+    strategy_id="swing",
+    version="v2",
+    quality_weights=MappingProxyType(dict(QUALITY_WEIGHTS)),
+    block_weights=None,
+    red_flag_columns=SEVERE_RED_FLAG_COLUMNS,
+    exit_veto_flag_columns=SEVERE_RED_FLAG_COLUMNS,
+    exit_trigger="session",
+    exit_confirmation=1,
+    minimum_median_dollar_volume=20_000_000.0,
+    enter_percentile=0.50,
+    exit_percentile=0.0,
+    require_above_moving_average_200d=True,
+    require_market_regime_on=True,
+    minimum_quality_percentile=0.70,
+    top_sector_count=3,
+    require_above_ma50=True,
+    exit_on_below_ma50=True,
+    swing_pullback_min=0.05,
+    swing_pullback_max=0.10,
+    require_relative_strength=True,
+    require_volume_contraction=True,
+    require_strict_reversal=True,
+    max_atr_pct=0.04,
+)
+
+# S4 qvm_trend@v1: qvm@v2 with per-name MA200 entry gate and R1 market brake (IVV > MA200).
+QVM_TREND_V1 = replace(
+    QVM_V2,
+    strategy_id="qvm_trend",
+    version="v1",
+    require_above_moving_average_200d=True,
+    require_market_regime_on=True,
+)
+
+# Factor #15/#19 value_fscore@v1: Deep Value (FCF yield) + Piotroski F-Score >= 7 + severe veto.
+VALUE_FSCORE_V1 = StrategyDefinition(
+    strategy_id="value_fscore",
+    version="v1",
+    quality_weights=MappingProxyType({}),
+    block_weights=None,
+    red_flag_columns=SEVERE_RED_FLAG_COLUMNS,
+    exit_veto_flag_columns=SEVERE_RED_FLAG_COLUMNS,
+    exit_trigger="own_filing",
+    exit_confirmation=1,
+    minimum_piotroski_f_score=7,
+)
+
+# Factor #7 cannibal@v1: Net buybacks (net_share_issuance >= +3%, positive = buybacks) + FCF yield + severe veto.
+CANNIBAL_V1 = StrategyDefinition(
+    strategy_id="cannibal",
+    version="v1",
+    quality_weights=MappingProxyType({}),
+    block_weights=None,
+    red_flag_columns=SEVERE_RED_FLAG_COLUMNS,
+    exit_veto_flag_columns=SEVERE_RED_FLAG_COLUMNS,
+    exit_trigger="own_filing",
+    exit_confirmation=1,
+    minimum_net_share_issuance=0.03,
+)
+
 STRATEGY_DEFINITIONS: Mapping[str, StrategyDefinition] = MappingProxyType(
     {
         definition.key: definition
-        for definition in (QUALITY_V1, QVM_V1, QUALITY_V2, QVM_V2, GROWTH_V1)
+        for definition in (
+            QUALITY_V1,
+            QVM_V1,
+            QUALITY_V2,
+            QVM_V2,
+            GROWTH_V1,
+            QVM_TREND_V1,
+            MOMENTUM_V1,
+            SWING_V1,
+            SWING_V2,
+            VALUE_FSCORE_V1,
+            CANNIBAL_V1,
+        )
     }
 )
