@@ -6,7 +6,7 @@ govern how new ideas get evaluated.
 
 | Doc | What's here |
 |---|---|
-| [strategies.md](strategies.md) | Active and dismissed strategies. A strategy is a decision rule about what to buy/sell/veto. |
+| [strategies.md](strategies.md) | Strategy index (active `S1`–`S13` + dismissed table). Individual strategy files (`s01-*.md`–`s13-*.md`) hold each strategy's thesis, KPIs and rules, notes, and simulation results. |
 | [metrics-kpis.md](metrics-kpis.md) | Per-metric specifications (computation, EDGAR source, reference), data constraints, methodology rules, benchmarks. |
 | [principles.md](principles.md) | Standing principles carried forward from prior analysis. |
 

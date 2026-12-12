@@ -13,6 +13,7 @@ Project documentation for the SEC filing analysis pipeline.
 | [data-models/semantic-model.md](data-models/semantic-model.md) | Five-table Power BI surface, calendar periods, exchange filters, filing-price comparisons, and company KPI views. |
 | [data-models/activist-campaigns.md](data-models/activist-campaigns.md) | Current campaign catalog prototype, event links, financial baseline, and limitations. |
 | [strategies/](strategies/) | Stock strategies, metric/KPI specifications, methodology rules, standing principles — the analytical background the pipeline serves. |
+| [story-ideas.md](story-ideas.md) | Editorial backlog for fact-backed company and factor deep dives (e.g. cannibal companies, SBC treadmills, insider clusters). |
 | [roadmap/](roadmap/) | TODOs and future/unbuilt features. Kept out of the implementation docs on purpose. |
 
 ## Conventions
