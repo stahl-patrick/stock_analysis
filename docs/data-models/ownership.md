@@ -36,6 +36,31 @@ One row per reported transaction, via
 | `transaction_date` | The filing's `reporting_date`. Form 4 is filed within two business days of the trade, so this equals the trade date for the common single-date filing; multi-date filings collapse to the report date (the summary API does not expose per-line dates). |
 | `filing_date`, `accession_number`, `form` | Filing provenance. |
 
+### Historical bulk Form 3/4/5 + harmonized dataset
+
+For universe-wide historical backtesting (e.g. S5 insider cluster buying), SEC's quarterly
+Form 3/4/5 bulk TSV archives (`YYYYqN_form345.zip`, back to 2006 Q1) can be downloaded and
+harmonized with the live Form 4 hot track:
+
+- [download_form345_bulk()](../../src/stock_analysis/sec_filings/download_form345_bulk.py)
+  downloads quarterly ZIP archives into `data/raw/sec_form345/` (atomic `.part` writes,
+  SEC rate-limit pacing, skips existing valid ZIPs and unpublished 404 quarters).
+- [extract_form345_bulk()](../../src/stock_analysis/sec_filings/extract_form345_bulk.py)
+  extracts `SUBMISSION.tsv`, `REPORTINGOWNER.tsv`, `NONDERIV_TRANS.tsv`, and
+  `DERIV_TRANS.tsv` directly from a ZIP using Polars. Unlike `edgartools`'s summary API,
+  bulk TSVs preserve per-line `TRANS_DATE` and `insider_cik` (`RPTOWNERCIK`). For pre-2023
+  archives that predate the Form 4 `AFF10B5ONE` checkbox, `is_10b5_1_plan` is kept as `None`
+  (never imputed as `False`). Joint reporting owners are deterministically collapsed to one
+  primary owner per `accession_number` so transaction counts are not multiplied.
+- [harmonize_insider_transactions()](../../src/stock_analysis/sec_filings/harmonize_insider_transactions.py)
+  projects both bulk (`data_source='sec_form345_bulk'`) and hot-track
+  (`data_source='edgar_form4_hot'`) tables onto `HARMONIZED_INSIDER_SCHEMA` (same columns as
+  `insider_transactions`, plus `insider_cik` and `data_source`) and deduplicates overlapping
+  filings at the `accession_number` grain (`prefer='bulk'` by default so historical filings
+  keep per-line dates while hot-track rows supply recent current-quarter filings).
+- CLI entrypoint: [scripts/refresh_form345_bulk.py](../../scripts/refresh_form345_bulk.py)
+  writes `data/modelled/insider_transactions/insider_transactions_harmonized.parquet`.
+
 ## `beneficial_owners` (Schedule 13D/13G)
 
 One row per reporting person, via
