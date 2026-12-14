@@ -6,6 +6,7 @@ from stock_analysis.market_data.backfill_delisted_bars import (
 from stock_analysis.market_data.build_daily_prices import build_daily_prices
 from stock_analysis.market_data.build_market_regimes import (
     attach_rebalance_regimes,
+    build_all_market_regimes,
     build_market_regimes,
 )
 from stock_analysis.market_data.build_security_master import (
@@ -35,6 +36,7 @@ __all__ = [
     "add_daily_market_features",
     "attach_rebalance_regimes",
     "backfill_delisted_bars",
+    "build_all_market_regimes",
     "build_daily_prices",
     "build_market_regimes",
     "build_security_master",

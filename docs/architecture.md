@@ -187,7 +187,7 @@ change; the manifest records their modification times.
 | `data/modelled/lynch_categories/{features,bulk_features}.parquet` | Lynch fast-grower/stalwart fundamental categories with reasons (`cik` × `period_end`), via `lynch_category_table()`. Same writers. See [data-models/lynch-categories.md](data-models/lynch-categories.md). |
 | `data/modelled/watchlist/watchlist.parquet` | Quality and QVM live watchlists at `(strategy, cik)` grain, with Track B vetoes. Written by `build_watchlist.ipynb`. |
 | `data/modelled/insider_transactions/insider_transactions.parquet` | Form 4 insider transactions for watchlist companies (hot track). Written by `refresh_ownership.ipynb` or `scripts/refresh_watchlist.py`. See [data-models/ownership.md](data-models/ownership.md). |
-| `data/modelled/insider_transactions/insider_transactions_harmonized.parquet` | Harmonized Form 4 insider transactions combining SEC quarterly Form 3/4/5 bulk archives (`data/raw/sec_form345/`) with the live watchlist hot track, deduplicated by `accession_number`. Written by `scripts/refresh_form345_bulk.py`. See [data-models/ownership.md](data-models/ownership.md). |
+| `data/modelled/insider_transactions/insider_transactions_harmonized.parquet` | **Local discovery.** Harmonized Form 4 insider transactions combining SEC quarterly Form 3/4/5 bulk archives (`data/raw/sec_form345/`) with the live watchlist hot track, deduplicated by `accession_number`. Written by `scripts/refresh_form345_bulk.py`. Not scheduled. See [data-models/ownership.md](data-models/ownership.md). |
 | `data/modelled/beneficial_owners/beneficial_owners.parquet` | Schedule 13D/13G >5% holders for watchlist companies. Written by `refresh_ownership.ipynb` or `scripts/refresh_watchlist.py`. See [data-models/ownership.md](data-models/ownership.md). |
 | `data/modelled/filing_events/filing_events.parquet` | Tracked `NT 10-K/Q` late filings and `8-K` corporate/forensic events (`4.01`, `4.02`, `5.02`, `2.02`) for watchlist companies. Written by `scripts/refresh_watchlist.py`. |
 | `data/modelled/run_status.json` | Structured summary of the latest scheduled home-lab run (`scripts/run_schedule.py`): status, durations, watchlist diff, and recent forensic events. See [homelab-schedule.md](homelab-schedule.md). |
@@ -195,8 +195,9 @@ change; the manifest records their modification times.
 | `data/modelled/market_data/daily_prices.parquet` | Canonical daily OHLCV plus mapping and rolling liquidity/MA200/momentum; key `(ticker, trade_date, source, adjustment)`, typed dates, nullable adjustment bool. Alpaca SIP raw/all rows for the price universe (written by `refresh_watchlist.py --alpaca`) and optional Stooq history (written by `backfill_stooq_history.py`); each writer replaces the file atomically. |
 | `data/modelled/market_data/selected_company_prices.parquet` | Primary-company price history: SIP raw bars with indicators from the SIP adjusted series, and Stooq observations only before a company's first SIP bar. Written by `refresh_market_models` with `market_features/{bulk_features,latest}.parquet`. Power BI reads this file. |
 | `data/modelled/market_data/{corporate_actions,total_return,listing_history}.parquet` | Alpaca corporate actions, daily price/total returns from one source's raw closes, and per-ticker listing span and delisting outcome. Written by `scripts/refresh_corporate_actions.py`. See [data-models/corporate-actions.md](data-models/corporate-actions.md). |
-| `data/modelled/market_data/security_master.parquet` | Dated `(cik, ticker, valid_from, valid_to)` security master reconstructing rename chains, delistings, and symbol-reuse flags from SEC companies and Alpaca corporate actions. Written by `scripts/backfill_delisted_prices.py`. See [data-models/security-master.md](data-models/security-master.md). |
-| `data/modelled/market_data/market_regimes.parquet` | Daily market-regime indicator series (R1: `IVV close > MA200` on `alpaca_sip`/`all`) for strictly-before rebalance joins and per-regime strategy evaluation. Written by `scripts/refresh_market_regimes.py`. See [data-models/market-regimes.md](data-models/market-regimes.md). |
+| `data/modelled/market_data/security_master.parquet` | **Local discovery.** Dated `(cik, ticker, valid_from, valid_to)` security master reconstructing rename chains, delistings, and symbol-reuse flags from SEC companies and Alpaca corporate actions. Written by `scripts/backfill_delisted_prices.py`. Not scheduled. See [data-models/security-master.md](data-models/security-master.md). |
+| `data/raw/fred/<series_id>.parquet` | **Local discovery.** Cached raw FRED and ALFRED point-in-time first-release macro series (gitignored). Written by `scripts/refresh_fred_data.py` or `scripts/refresh_market_regimes.py --fetch-fred`. Not scheduled. |
+| `data/modelled/market_data/{market_regimes,market_regime_daily}.parquet` | **Local discovery.** Daily two-layer market-regime tables — long format (`market_regimes.parquet`: R1 trend, Layer B trend × volatility, Layer A macro & liquidity) and wide daily table (`market_regime_daily.parquet` for the Market Regimes dashboard page). Written by `scripts/refresh_market_regimes.py`. Not scheduled. See [data-models/market-regimes.md](data-models/market-regimes.md). |
 | `data/modelled/market_features/bulk_features.parquet` | **Market fact** (`cik` × `period_end`): filing-date-aligned price, market cap, FCF yield, liquidity, MA200, and momentum. |
 | `data/modelled/market_features/latest.parquet` | **Current market snapshot** (`cik`): latest explicitly selected price/signals combined with latest reported shares and FCF for watchlist filters; retains source/basis provenance. |
 | `data/modelled/strategy_runs/<strategy_run_id>/<strategy>_<version>/` | Run-scoped strategy outputs for `quality_v1/`, `qvm_v1/`, `quality_v2/`, `qvm_v2/` and the S10 `growth_v1/`: `strategy_state.parquet` (daily state per `cik`), `decisions.parquet` (decision points with reasons) and `manifest.json` (definition, inputs, coverage diagnostics and bias flags). Written by `strategy_decisions.ipynb`. See [data-models/strategies.md](data-models/strategies.md). |
@@ -279,19 +280,26 @@ the "live" monitoring layer, and both feed the dashboard.
 
 ## Streamlit dashboard
 
-[`app/`](../app/) is a read-only Streamlit app over `data/modelled/`: watchlist explanations
-(per-feature sector percentiles and score contributions), a financial-statement learning page
-built from `basics`, single-company time series, a single selector-driven activist
-campaign case-study page, and a portfolio simulation page (`5_Portfolio_simulation.py`). The
-latter shows saved runs from `data/modelled/backtest/runs/` only, with the manifest's limitation
-flags and run period, a ranked overview against IVV monthly, thesis summaries, and a
-selector-driven deep dive. It runs no simulation itself. The
-activist page uses a small curated catalog in `reference/activism/`,
-joins campaigns to quarterly `basics`, and compares dividend-adjusted target/IVV prices when
-both series exist. Its initial campaign rows are explicitly unreviewed research candidates.
+[`app/`](../app/) is a read-only Streamlit app over `data/modelled/`. See
+[README.md](README.md#published-vs-local-discovery) and [dashboard.md](dashboard.md) for the
+full split between **published** and **local-discovery** pages:
+
+- **Published on home-lab (`stock-analysis-app`, revision `60eb2cf`):** Home, watchlist
+  explanations (per-feature sector percentiles and score contributions), financial-statement
+  learning built from `basics`, single-company time series, and the selector-driven activist
+  campaign case-study page (`reference/activism/`).
+- **Local discovery (local Streamlit only, not yet promoted to home-lab):**
+  - `5_Portfolio_simulation.py` — saved runs from `data/modelled/backtest/runs/` only, with
+    manifest limitation flags, optional multi-timeframe selector, a ranked overview against IVV
+    monthly, and a selector-driven deep dive. It runs no simulation itself.
+  - `6_Market_regimes.py` — reads `market_regime_daily.parquet` to show Layer A macro &
+    liquidity and Layer B trend × volatility regime badges, four-pillar summary, interactive
+    timelines, and plain-English hover/focus tooltips.
+
 Dashboard logic lives in `src/stock_analysis/dashboard/` and `src/stock_analysis/activism/`.
-See [dashboard.md](dashboard.md), the [activism data model](data-models/activist-campaigns.md)
-and the [portfolio simulation data model](data-models/portfolio-simulation.md).
+See [dashboard.md](dashboard.md), [data-models/activist-campaigns.md](data-models/activist-campaigns.md),
+[data-models/portfolio-simulation.md](data-models/portfolio-simulation.md), and
+[data-models/market-regimes.md](data-models/market-regimes.md).
 
 ## Home-lab container releases
 

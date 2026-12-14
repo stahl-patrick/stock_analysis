@@ -7,10 +7,12 @@ from typing import Any, Iterable
 
 import polars as pl
 
+from stock_analysis.market_data.build_macro_regime import LAYER_A_INDICATOR
 from stock_analysis.market_data.build_market_regimes import (
     R1_INDICATOR,
     attach_rebalance_regimes,
 )
+from stock_analysis.market_data.build_market_structure_regime import LAYER_B_INDICATOR
 
 _BIAS_COLUMNS = {
     "point_in_time_safe": False,
@@ -19,6 +21,20 @@ _BIAS_COLUMNS = {
     "restatement_controlled": False,
 }
 _REGIME_SLICE_ORDER = ("regime:r1_on", "regime:r1_off", "regime:r1_unknown")
+_LAYER_B_SLICE_ORDER = (
+    "regime:layer_b:low_vol_bull",
+    "regime:layer_b:high_vol_bull",
+    "regime:layer_b:low_vol_bear",
+    "regime:layer_b:high_vol_bear",
+    "regime:layer_b:unknown",
+)
+_LAYER_A_SLICE_ORDER = (
+    "regime:layer_a:goldilocks",
+    "regime:layer_a:reflation",
+    "regime:layer_a:tightening",
+    "regime:layer_a:crisis",
+    "regime:layer_a:unknown",
+)
 
 
 def _mean(values: Iterable[float | None]) -> float | None:
@@ -111,10 +127,29 @@ def _regime_slice(regime: str | None) -> str:
     return f"regime:{regime}"
 
 
+def _layered_regime_slice(prefix: str, regime: str | None) -> str:
+    if regime is None:
+        return f"regime:{prefix}:unknown"
+    return f"regime:{prefix}:{regime}"
+
+
+def _append_ordered_slices(
+    slices: list[tuple[str, list[dict[str, Any]]]],
+    by_key: dict[str, list[dict[str, Any]]],
+    preferred_order: tuple[str, ...],
+) -> None:
+    ordered_keys = [key for key in preferred_order if key in by_key]
+    ordered_keys.extend(sorted(key for key in by_key if key not in preferred_order))
+    for key in ordered_keys:
+        slices.append((key, by_key[key]))
+
+
 def _evaluation_slices(
     rows: list[dict[str, Any]],
     *,
     include_regimes: bool,
+    include_layer_b: bool = False,
+    include_layer_a: bool = False,
 ) -> list[tuple[str, list[dict[str, Any]]]]:
     slices: list[tuple[str, list[dict[str, Any]]]] = [("all", rows)]
     for period in sorted({row["subperiod"] for row in rows}):
@@ -123,12 +158,21 @@ def _evaluation_slices(
         by_regime: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for row in rows:
             by_regime[_regime_slice(row.get(R1_INDICATOR))].append(row)
-        ordered_keys = [key for key in _REGIME_SLICE_ORDER if key in by_regime]
-        ordered_keys.extend(
-            sorted(key for key in by_regime if key not in _REGIME_SLICE_ORDER)
-        )
-        for key in ordered_keys:
-            slices.append((key, by_regime[key]))
+        _append_ordered_slices(slices, by_regime, _REGIME_SLICE_ORDER)
+    if include_layer_b:
+        by_layer_b: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for row in rows:
+            by_layer_b[
+                _layered_regime_slice("layer_b", row.get(LAYER_B_INDICATOR))
+            ].append(row)
+        _append_ordered_slices(slices, by_layer_b, _LAYER_B_SLICE_ORDER)
+    if include_layer_a:
+        by_layer_a: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for row in rows:
+            by_layer_a[
+                _layered_regime_slice("layer_a", row.get(LAYER_A_INDICATOR))
+            ].append(row)
+        _append_ordered_slices(slices, by_layer_a, _LAYER_A_SLICE_ORDER)
     return slices
 
 
@@ -252,6 +296,8 @@ def evaluate_strategies(
         return portfolio, pl.DataFrame()
 
     include_regimes = market_regimes is not None
+    include_layer_b = False
+    include_layer_a = False
     if market_regimes is not None:
         portfolio = attach_rebalance_regimes(
             portfolio,
@@ -259,6 +305,27 @@ def evaluate_strategies(
             date_column="strategy_date",
             indicator=R1_INDICATOR,
         )
+        present_indicators = (
+            set(market_regimes["indicator"].drop_nulls().unique().to_list())
+            if "indicator" in market_regimes.columns
+            else set()
+        )
+        include_layer_b = LAYER_B_INDICATOR in present_indicators
+        include_layer_a = LAYER_A_INDICATOR in present_indicators
+        if include_layer_b:
+            portfolio = attach_rebalance_regimes(
+                portfolio,
+                market_regimes,
+                date_column="strategy_date",
+                indicator=LAYER_B_INDICATOR,
+            )
+        if include_layer_a:
+            portfolio = attach_rebalance_regimes(
+                portfolio,
+                market_regimes,
+                date_column="strategy_date",
+                indicator=LAYER_A_INDICATOR,
+            )
 
     evaluation_rows: list[dict[str, Any]] = []
     for (sample, strategy, variant, horizon), group_frame in portfolio.group_by(
@@ -266,7 +333,10 @@ def evaluate_strategies(
     ):
         group_rows = group_frame.to_dicts()
         for period, period_rows in _evaluation_slices(
-            group_rows, include_regimes=include_regimes
+            group_rows,
+            include_regimes=include_regimes,
+            include_layer_b=include_layer_b,
+            include_layer_a=include_layer_a,
         ):
             ic_values = [row["rank_ic"] for row in period_rows]
             spread_values = [row["q5_q1_spread"] for row in period_rows]
@@ -361,16 +431,39 @@ def evaluate_strategies(
             )
     evaluation = pl.DataFrame(evaluation_rows)
 
-    regime_index_col = [R1_INDICATOR] if include_regimes else []
-    paired_base = portfolio
+    active_regime_cols: list[tuple[str, str]] = []
     if include_regimes:
+        active_regime_cols.append((R1_INDICATOR, "_regime_key"))
+    if include_layer_b:
+        active_regime_cols.append((LAYER_B_INDICATOR, "_layer_b_key"))
+    if include_layer_a:
+        active_regime_cols.append((LAYER_A_INDICATOR, "_layer_a_key"))
+
+    regime_index_col = [key_col for _, key_col in active_regime_cols]
+    paired_base = portfolio
+    if active_regime_cols:
         paired_base = portfolio.with_columns(
-            pl.col(R1_INDICATOR).fill_null("__null__").alias("_regime_key")
+            [
+                pl.col(col).fill_null("__null__").alias(key_col)
+                for col, key_col in active_regime_cols
+            ]
         )
-        regime_index_col = ["_regime_key"]
+
+    def _restore_regime_columns(frame: pl.DataFrame) -> pl.DataFrame:
+        if not active_regime_cols:
+            return frame
+        return frame.with_columns(
+            [
+                pl.when(pl.col(key_col) == "__null__")
+                .then(pl.lit(None, dtype=pl.String))
+                .otherwise(pl.col(key_col))
+                .alias(col)
+                for col, key_col in active_regime_cols
+            ]
+        )
 
     if {"quality", "qvm"}.issubset(set(portfolio["strategy"].unique())):
-        paired_qvm = (
+        paired_qvm = _restore_regime_columns(
             paired_base.filter(pl.col("variant") == "vetoed")
             .pivot(
                 on="strategy",
@@ -382,19 +475,15 @@ def evaluate_strategies(
                 (pl.col("qvm") - pl.col("quality")).alias("paired_qvm_minus_quality")
             )
         )
-        if include_regimes:
-            paired_qvm = paired_qvm.with_columns(
-                pl.when(pl.col("_regime_key") == "__null__")
-                .then(pl.lit(None, dtype=pl.String))
-                .otherwise(pl.col("_regime_key"))
-                .alias(R1_INDICATOR)
-            )
         qvm_stat_rows: list[dict[str, Any]] = []
         for (sample, horizon), grp in paired_qvm.group_by(
             ["sample", "horizon_months"], maintain_order=True
         ):
             for period, slice_rows in _evaluation_slices(
-                grp.to_dicts(), include_regimes=include_regimes
+                grp.to_dicts(),
+                include_regimes=include_regimes,
+                include_layer_b=include_layer_b,
+                include_layer_a=include_layer_a,
             ):
                 values = [row["paired_qvm_minus_quality"] for row in slice_rows]
                 qvm_stat_rows.append(
@@ -423,7 +512,7 @@ def evaluate_strategies(
         )
 
     if {"vetoed", "unvetoed"}.issubset(set(portfolio["variant"].unique())):
-        paired_veto = (
+        paired_veto = _restore_regime_columns(
             paired_base.filter(pl.col("variant").is_in(["vetoed", "unvetoed"]))
             .pivot(
                 on="variant",
@@ -444,19 +533,15 @@ def evaluate_strategies(
                 )
             )
         )
-        if include_regimes:
-            paired_veto = paired_veto.with_columns(
-                pl.when(pl.col("_regime_key") == "__null__")
-                .then(pl.lit(None, dtype=pl.String))
-                .otherwise(pl.col("_regime_key"))
-                .alias(R1_INDICATOR)
-            )
         veto_stat_rows: list[dict[str, Any]] = []
         for (sample, strategy, horizon), grp in paired_veto.group_by(
             ["sample", "strategy", "horizon_months"], maintain_order=True
         ):
             for period, slice_rows in _evaluation_slices(
-                grp.to_dicts(), include_regimes=include_regimes
+                grp.to_dicts(),
+                include_regimes=include_regimes,
+                include_layer_b=include_layer_b,
+                include_layer_a=include_layer_a,
             ):
                 values = [row["paired_vetoed_minus_unvetoed"] for row in slice_rows]
                 veto_stat_rows.append(

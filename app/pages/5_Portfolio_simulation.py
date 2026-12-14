@@ -241,30 +241,25 @@ if not runs:
     )
     st.stop()
 
-run_id = st.selectbox("Run", runs, help="Saved experiment folders, most recent first.")
+run_col, tf_col, pick_col = st.columns([2, 2, 3])
+with run_col:
+    run_id = st.selectbox("Run", runs, help="Saved experiment folders, most recent first.")
 run_dir = RUNS_ROOT / run_id
 manifest_path = run_dir / "manifest.json"
 manifest = _read_manifest(str(manifest_path), manifest_path.stat().st_mtime) if manifest_path.exists() else {}
 
 summary = _read_parquet(str(run_dir / "summary.parquet"), (run_dir / "summary.parquet").stat().st_mtime)
 
-if manifest:
-    notes = limitation_notes(manifest)
-    st.warning(
-        "**LIMITED retrospective research.** "
-        + "; ".join(notes).capitalize()
-        + ". Period "
-        f"{manifest.get('start_date', '—')} to {manifest.get('end_date', '—')}; "
-        "2022+ not yet evaluated.",
-        icon=":material/warning:",
-    )
-else:
-    st.warning(
-        "**LIMITED retrospective research.** This run has no `manifest.json`, so its "
-        "limitations are unknown: assume a current company universe (survivorship not "
-        "controlled), restated fundamentals, not point-in-time, pre-tax, zero slippage and "
-        "no settlement delay. 2022+ not yet evaluated."
-    )
+selected_timeframe: str | None = None
+if "timeframe" in summary.columns:
+    timeframes = summary["timeframe"].unique(maintain_order=True).to_list()
+    with tf_col:
+        selected_timeframe = st.selectbox(
+            "Timeframe",
+            timeframes,
+            help="Filter this multi-timeframe run to one window so benchmarks and bars align.",
+        )
+    summary = summary.filter(pl.col("timeframe") == selected_timeframe)
 
 compared = summary_with_benchmark_difference(summary)
 scenarios = compared.filter(pl.col("strategy_key") != CONTROL_STRATEGY).with_columns(
@@ -285,16 +280,47 @@ scenarios = scenarios.with_columns(
     ).alias("strategy_summary"),
     pl.col("policy").map_elements(_policy_summary, return_dtype=pl.String).alias("policy_summary"),
 )
-scenario_names = scenarios["scenario"].to_list()
-overview_key = f"simulation-overview:{run_id}"
-chosen_key = f"simulation-scenario:{run_id}"
+scenario_names = scenarios["scenario"].unique(maintain_order=True).to_list()
+scope_id = f"{run_id}:{selected_timeframe}" if selected_timeframe else run_id
+overview_key = f"simulation-overview:{scope_id}"
+chosen_key = f"simulation-scenario:{scope_id}"
 # The bar clicked on the previous interaction drives the deep dive; clicking empty space keeps it.
 clicked = point_selection(st.session_state.get(overview_key), "scenario_pick", "scenario")
 if clicked and clicked[0] in scenario_names:
     st.session_state[chosen_key] = clicked[0]
-scenario = st.session_state.get(chosen_key)
-if scenario not in scenario_names:
-    scenario = scenario_names[0]
+if st.session_state.get(chosen_key) not in scenario_names:
+    st.session_state[chosen_key] = scenario_names[0]
+
+with pick_col:
+    scenario = st.selectbox(
+        "Strategy / Policy",
+        scenario_names,
+        key=chosen_key,
+        help="Switch strategies here or click any bar in the chart below.",
+    )
+
+if manifest:
+    notes = limitation_notes(manifest)
+    tf_dates = (
+        manifest.get("timeframes", {}).get(selected_timeframe)
+        if selected_timeframe and isinstance(manifest.get("timeframes"), dict)
+        else None
+    )
+    period_start = tf_dates[0] if isinstance(tf_dates, list) and len(tf_dates) == 2 else manifest.get("start_date", "—")
+    period_end = tf_dates[1] if isinstance(tf_dates, list) and len(tf_dates) == 2 else manifest.get("end_date", "—")
+    st.warning(
+        "**LIMITED retrospective research.** "
+        + "; ".join(notes).capitalize()
+        + f". Period {period_start} to {period_end}.",
+        icon=":material/warning:",
+    )
+else:
+    st.warning(
+        "**LIMITED retrospective research.** This run has no `manifest.json`, so its "
+        "limitations are unknown: assume a current company universe (survivorship not "
+        "controlled), restated fundamentals, not point-in-time, pre-tax, zero slippage and "
+        "no settlement delay."
+    )
 
 benchmark_rows = summary.filter(
     (pl.col("strategy_key") == CONTROL_STRATEGY) & (pl.col("policy") == BENCHMARK_POLICY)
@@ -330,7 +356,7 @@ else:
     color = alt.value("#4575a5")
 
 scenario_pick = alt.selection_point(name="scenario_pick", fields=["scenario"], on="click", empty=False)
-overview = alt.Chart(scenarios.to_pandas()).mark_bar(cursor="pointer").encode(
+overview = alt.Chart(scenarios.to_pandas()).mark_bar(size=14, cursor="pointer").encode(
     x=x,
     y=alt.Y(
         "scenario:N", title=None, sort=scenario_names,
@@ -345,16 +371,19 @@ overview = alt.Chart(scenarios.to_pandas()).mark_bar(cursor="pointer").encode(
 if benchmark is not None:
     zero = alt.Chart(alt.Data(values=[{IVV_DIFFERENCE: 0}])).mark_rule(color="#888").encode(x=x)
     overview = overview + zero
-st.altair_chart(
-    overview.properties(height=24 * scenarios.height),
-    width="stretch",
-    on_select="rerun",
-    selection_mode="scenario_pick",
-    key=overview_key,
-)
+
+chart_height = max(180, 20 * len(scenario_names))
+with st.container(height=min(360, chart_height + 40)):
+    st.altair_chart(
+        overview.properties(height=chart_height),
+        width="stretch",
+        on_select="rerun",
+        selection_mode="scenario_pick",
+        key=overview_key,
+    )
 st.caption(
-    f"**Click a bar** to open its deep dive below (selected: **{scenario}**). Hover a bar for what "
-    "the strategy and portfolio policy do."
+    f"**Click a bar** or use the **Strategy / Policy** picker above (selected: **{scenario}**). "
+    "Hover a bar for what the strategy and portfolio policy do."
 )
 
 with st.expander("Full comparison table (including controls)"):

@@ -15,6 +15,9 @@ EDGAR_LOCAL_STORAGE_PATH="~/data/edgar"
 # Optional: only needed when running with --alpaca
 ALPACA_API_KEY_ID=
 ALPACA_API_SECRET_KEY=
+
+# Optional (local discovery only): FRED/ALFRED macro data for refresh_fred_data.py / refresh_market_regimes.py
+FRED_API_KEY=
 ```
 
 Shell environment variables always take precedence over `.env`.
@@ -88,6 +91,20 @@ about 4 GiB of memory. Market models use this history only before a company's fi
 | [../scripts/refresh_watchlist.py](../scripts/refresh_watchlist.py) | Optionally fetch Alpaca SIP prices (`--alpaca`, needs Alpaca keys) and rebuild market models, then publish `watchlist.parquet`, Form 4 / 13D / 13G ownership, and `NT 10-K/Q` + `8-K` (`4.01`, `4.02`, `5.02`, `2.02`) events. | `--alpaca`, `--refresh-market`, `--price-start 2016-01-01`, `--alpaca-requests-per-minute 180`, `--skip-ownership`, `--skip-events`, `--top-n 100`, `--ownership-top-n 25` |
 | [../scripts/refresh_corporate_actions.py](../scripts/refresh_corporate_actions.py) | Fetch Alpaca corporate actions (holder actions for priced tickers, delistings and renames market-wide) and rebuild `total_return` and `listing_history` ([data model](data-models/corporate-actions.md)). Needs Alpaca keys. | `--source alpaca_sip`, `--start`, `--end`, `--requests-per-minute 180` |
 | [../scripts/backfill_stooq_history.py](../scripts/backfill_stooq_history.py) | Ad hoc: add pre-2016 history from a manually downloaded Stooq archive to `daily_prices.parquet` as `stooq`/`unknown`, replacing earlier Stooq rows ([data model](data-models/market-data.md#stooq-history-ad-hoc)). Needs about 4 GiB of memory; no network access. | `--archive data/raw/stooq/d_us_txt.zip`, `--start 2007-01-01`, `--end 2015-12-31` |
+
+### Local-discovery scripts (not scheduled on the home lab)
+
+These scripts live under [../scripts/](../scripts/) for local research and discovery; they are
+**not** invoked by `scripts/run_schedule.py` or the promoted `stock-analysis:scheduled` image:
+
+- `refresh_fred_data.py` & `refresh_market_regimes.py` — fetch raw FRED/ALFRED macro series and
+  build `market_regimes.parquet` + `market_regime_daily.parquet` ([data model](data-models/market-regimes.md)).
+- `backfill_delisted_prices.py` — build `security_master.parquet` and backfill raw Alpaca SIP
+  bars for delisted/historical tickers ([data model](data-models/security-master.md)).
+- `refresh_form345_bulk.py` — download SEC quarterly Form 3/4/5 bulk archives and build
+  `insider_transactions_harmonized.parquet` ([data model](data-models/ownership.md)).
+- `run_regime_simulations.py` & `run_opportunistic_backtest.py` — local strategy backtest and
+  portfolio-simulation runners.
 
 ## 3. Recommended Home-Lab Schedule
 

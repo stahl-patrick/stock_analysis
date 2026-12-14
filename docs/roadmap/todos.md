@@ -71,16 +71,22 @@ M&A deal volume is dropped: there is no reliable free dated source.
    [../data-models/market-regimes.md](../data-models/market-regimes.md).
 2. **Lynch × R1.** Report Lynch categories within each R1 regime once TODO-2 step 1 exists;
    expect very thin cells.
-3. **FRED loader for R2/R3.** One module writing raw series under `data/raw/fred/` with series
-   ID and retrieval date. Keep any API key in configuration/keyring, never in git. First check
-   FRED terms and available history for the ICE BofA series (history may be restricted).
-   Use values published by the previous day; revisions are uncontrolled unless ALFRED
-   vintages are used.
+3. ~~**FRED loader for R2/R3 + Two-Layer Regime Model.**~~ **Done.**
+   `fetch_fred_series.py` (FRED + ALFRED first-release vintages),
+   `build_market_structure_regime.py` (Layer B `Trend × Volatility`),
+   `build_macro_regime.py` (Layer A 4-pillar classifier using `BAA10Y` full history +
+   `BAMLH0A0HYM2` live HY OAS), unified `refresh_market_regimes.py --fetch-fred`
+   (`market_regimes.parquet` + `market_regime_daily.parquet`), independent Layer A/B slices
+   in `evaluate_strategies`, and the Streamlit **Market Regimes** page
+   (`app/pages/6_Market_regimes.py`) are implemented; see
+   [../data-models/market-regimes.md](../data-models/market-regimes.md).
 4. **Position sizing — specification only.** Document a portfolio brake (e.g. lower equity
    exposure when R1 is off, strategy S4). Do not test it until a portfolio simulator exists
    again on Alpaca data (the monthly protocol is retired).
-5. **Docs.** Add a `market_regimes` data-model page and update market-data/backtest docs as
-   each step ships.
+5. ~~**Docs.** Add a `market_regimes` data-model page and update market-data/backtest docs as
+   each step ships.~~ **Done** for R1 and Layer A/B ([../data-models/market-regimes.md](../data-models/market-regimes.md),
+   [../dashboard.md](../dashboard.md), [../architecture.md](../architecture.md)). Update again if
+   position sizing (step 4) or home-lab scheduling ships.
 
 ## TODO-4 — Add 13F cloning signal
 - Whitelist of concentrated, long-holding-period managers

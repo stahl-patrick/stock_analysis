@@ -143,19 +143,28 @@ history, so its rows are not a subset of `daily_prices` rows.
 
 ## Models
 
-| Doc | Model | Grain | One line |
-|---|---|---|---|
-| [companies.md](companies.md) | `companies` | `cik` (dimension) | Descriptive attributes: name, tickers, sector, SIC, exchange. Single source of truth. |
-| [basics.md](basics.md) | `basics` | `cik` × `period_end` | Raw/normalized SEC facts + period metadata + sector gate flags. No descriptions, no derived metrics. |
-| [features.md](features.md) | `quality_features`, `red_flags` | `cik` × `period_end` | Derived metrics split by two-track: Track A quality KPIs vs Track B red flags. |
-| [lynch-categories.md](lynch-categories.md) | `lynch_categories` | `cik` × `period_end` | Lynch fast-grower/stalwart research segment; the stalwart size rule is applied at each backtest rebalance. |
-| [building-blocks.md](building-blocks.md) | — | — | The quarter-normalization / time-intelligence / sector helpers, plus how the regression suite validates them. |
-| [watchlist.md](watchlist.md) | `watchlist` | `cik` | Companies screened for monitoring, with a (placeholder) score, reason, and event date. |
-| [ownership.md](ownership.md) | `insider_transactions`, `beneficial_owners` | transaction / holding | Who owns/trades the watchlist names: Form 4 insiders and 13D/13G >5% holders. |
-| [market-data.md](market-data.md) | `daily_prices`, `selected_company_prices`, `market_features` | `ticker` × `trade_date` / `cik` × `trade_date` / `cik` × `period_end` | Alpaca SIP daily OHLCV (plus ad-hoc Stooq history) with rolling market signals and SEC mapping, the selected per-company prices, and fundamental alignment. |
-| [corporate-actions.md](corporate-actions.md) | `corporate_actions`, `total_return`, `listing_history` | action / `ticker` × `trade_date` / `ticker` | Alpaca dividends, splits and mergers; daily total returns from raw closes; delisting outcomes. |
-| [strategies.md](strategies.md) | `strategy_state`, `strategy_decisions` | `strategy_id` × `version` × `cik` × `as_of_date` (decisions add `decision`) | Frozen `quality@v1` / `qvm@v1` daily scores, thesis state and decision points for the portfolio simulation. LIMITED research, local only. |
-| [portfolio-simulation.md](portfolio-simulation.md) | `simulation_orders`, `simulation_positions`, `simulation_portfolio_values` (+ `cash_ledger`, `summary`) | `strategy_key` × `policy` × order / `date` × `instrument_id` / `date` | Monthly-contribution portfolio simulation: policies, buy and exit rules, ledger and summary metrics for the MVP runs. LIMITED research, local only. |
+The **Stage** column distinguishes tables **Published** by the scheduled home-lab jobs from
+tables in **Local discovery** (implemented and run locally on demand, not yet part of
+`scripts/run_schedule.py`). See [../README.md](../README.md#published-vs-local-discovery).
+
+| Doc | Model | Grain | Stage | One line |
+|---|---|---|---|---|
+| [companies.md](companies.md) | `companies` | `cik` (dimension) | Published | Descriptive attributes: name, tickers, sector, SIC, exchange. Single source of truth. |
+| [basics.md](basics.md) | `basics` | `cik` × `period_end` | Published (`shares_source` local) | Raw/normalized SEC facts + period metadata + sector gate flags. No descriptions, no derived metrics. |
+| [features.md](features.md) | `quality_features`, `red_flags` | `cik` × `period_end` | Published | Derived metrics split by two-track: Track A quality KPIs vs Track B red flags. |
+| [lynch-categories.md](lynch-categories.md) | `lynch_categories` | `cik` × `period_end` | Published | Lynch fast-grower/stalwart research segment; the stalwart size rule is applied at each backtest rebalance. |
+| [building-blocks.md](building-blocks.md) | — | — | Published | The quarter-normalization / time-intelligence / sector helpers, plus how the regression suite validates them. |
+| [watchlist.md](watchlist.md) | `watchlist` | `strategy` × `cik` | Published | Companies screened for monitoring, with scores, sector percentiles, reason, and event date. |
+| [ownership.md](ownership.md) | `insider_transactions`, `beneficial_owners` (+ `insider_transactions_harmonized`) | transaction / holding | Published (bulk Form 3/4/5 local) | Who owns/trades the watchlist names: Form 4 insiders and 13D/13G >5% holders; bulk Form 3/4/5 harmonized archive is local discovery. |
+| [market-data.md](market-data.md) | `daily_prices`, `selected_company_prices`, `market_features` | `ticker` × `trade_date` / `cik` × `trade_date` / `cik` × `period_end` | Published | Alpaca SIP daily OHLCV (plus ad-hoc Stooq history) with rolling market signals and SEC mapping, the selected per-company prices, and fundamental alignment. |
+| [corporate-actions.md](corporate-actions.md) | `corporate_actions`, `total_return`, `listing_history` | action / `ticker` × `trade_date` / `ticker` | Published | Alpaca dividends, splits and mergers; daily total returns from raw closes; delisting outcomes. |
+| [activist-campaigns.md](activist-campaigns.md) | `reference/activism/` catalog | campaign / event / person | Published (app) | Curated SEC-verified activist campaign catalog, event timeline, and pre-campaign baseline. |
+| [semantic-model.md](semantic-model.md) | Power BI semantic model | 5-table presentation layer | Published (Desktop) | Five-table Power BI surface (`Date`, `Company`, `Basic Metrics`, `Features`, `Stock Quotations`). |
+| [security-master.md](security-master.md) | `security_master` | `cik` × `ticker` × validity span | Local discovery | Dated security master reconstructing rename chains, delisting bounds, and symbol-reuse flags for delisted raw-bar backfill. |
+| [market-regimes.md](market-regimes.md) | `market_regimes`, `market_regime_daily` | `indicator` × `observation_date` / `observation_date` | Local discovery | Two-layer daily market-regime framework (R1 trend, Layer B trend × vol, Layer A FRED/ALFRED macro & liquidity) for backtest splits and dashboard context. |
+| [strategies.md](strategies.md) | `strategy_state`, `strategy_decisions` | `strategy_id` × `version` × `cik` × `as_of_date` (decisions add `decision`) | Local discovery | Frozen strategy versions (`quality`, `qvm`, `growth`, trend/momentum/swing/factor) daily scores, thesis state, and decision points. LIMITED research. |
+| [portfolio-simulation.md](portfolio-simulation.md) | `simulation_orders`, `simulation_positions`, `simulation_portfolio_values` (+ `cash_ledger`, `summary`) | `strategy_key` × `policy` × order / `date` × `instrument_id` / `date` | Local discovery | Monthly-contribution portfolio simulation: policies, buy and exit rules, ledger, and summary metrics. LIMITED research. |
+| [backtest-validation.md](backtest-validation.md) | — | — | Local discovery | Bias controls, validation checks, and limitations for retrospective backtests. |
 
 **Keep these in sync with the code.** Any change to a column, its source concept, or its
 calculation rule belongs here in the same change; a key or relationship change also

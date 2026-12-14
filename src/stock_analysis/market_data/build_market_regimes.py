@@ -2,9 +2,30 @@ from __future__ import annotations
 
 import polars as pl
 
+from stock_analysis.market_data.build_macro_regime import (
+    build_macro_regime,
+    macro_regime_to_long_regimes,
+)
+from stock_analysis.market_data.build_market_structure_regime import (
+    build_market_structure_regime,
+    market_structure_to_long_regimes,
+)
 from stock_analysis.market_data.select_daily_price_series import select_daily_price_series
 
 R1_INDICATOR = "r1_market_trend"
+
+_LONG_REGIME_COLUMNS = (
+    "observation_date",
+    "indicator",
+    "benchmark_ticker",
+    "benchmark_close",
+    "benchmark_ma200",
+    "indicator_value",
+    "is_on",
+    "regime",
+    "source",
+    "adjustment",
+)
 
 
 def build_market_regimes(
@@ -138,7 +159,7 @@ def attach_rebalance_regimes(
         left_on="_regime_lookup_date",
         right_on="_regime_obs_date",
         strategy="backward",
-    )
+    ).drop("_regime_obs_date")
 
     null_rows = indexed.filter(pl.col("_regime_lookup_date").is_null())
     if null_rows.is_empty():
@@ -159,3 +180,55 @@ def attach_rebalance_regimes(
         combined.sort("_regime_row_order")
         .drop(["_regime_row_order", "_regime_lookup_date"])
     )
+
+
+def build_all_market_regimes(
+    daily_prices: pl.DataFrame,
+    *,
+    fred_series: dict[str, pl.DataFrame] | None = None,
+    benchmark_ticker: str = "IVV",
+    source: str = "alpaca_sip",
+    adjustment: str = "all",
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """Build unified R1, Layer B, and optional Layer A regimes in long and wide formats."""
+    r1 = build_market_regimes(
+        daily_prices,
+        benchmark_ticker=benchmark_ticker,
+        source=source,
+        adjustment=adjustment,
+    )
+    vix_series = fred_series.get("VIXCLS") if fred_series else None
+    layer_b = build_market_structure_regime(
+        daily_prices,
+        vix_series=vix_series,
+        benchmark_ticker=benchmark_ticker,
+        source=source,
+        adjustment=adjustment,
+    )
+    layer_a = (
+        build_macro_regime(r1["observation_date"], fred_series)
+        if fred_series
+        else None
+    )
+
+    long_parts = [r1, market_structure_to_long_regimes(layer_b)]
+    if layer_a is not None:
+        long_parts.append(macro_regime_to_long_regimes(layer_a))
+
+    long_regimes = (
+        pl.concat(long_parts, how="vertical")
+        .select(*_LONG_REGIME_COLUMNS)
+        .sort(["indicator", "observation_date"])
+    )
+
+    r1_wide = r1.select(
+        pl.col("observation_date"),
+        pl.col("regime").alias(R1_INDICATOR),
+        pl.col("indicator_value").alias("r1_indicator_value"),
+    )
+    daily_wide = r1_wide.join(layer_b, on="observation_date", how="left")
+    if layer_a is not None:
+        daily_wide = daily_wide.join(layer_a, on="observation_date", how="left")
+    daily_wide = daily_wide.sort("observation_date")
+
+    return long_regimes, daily_wide

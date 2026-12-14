@@ -25,6 +25,8 @@ TABLES = {
     "watchlist": "watchlist/watchlist.parquet",
     "companies": "companies/companies.parquet",
     "daily_prices": "market_data/daily_prices.parquet",
+    "market_regimes": "market_data/market_regimes.parquet",
+    "market_regime_daily": "market_data/market_regime_daily.parquet",
     "insider_transactions": "insider_transactions/insider_transactions.parquet",
     "filing_events": "filing_events/filing_events.parquet",
 }
