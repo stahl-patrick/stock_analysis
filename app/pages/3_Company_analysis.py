@@ -206,6 +206,10 @@ def _show(chart: alt.LayerChart) -> None:
     st.altair_chart(chart, width="stretch")
 
 
+def _metric_caption(definition: str, why_care: str) -> None:
+    st.caption(f"{definition}  \n**Why would I care?** {why_care}")
+
+
 def _has_values(frame: pl.DataFrame, *columns: str) -> bool:
     return any(frame[c].is_not_null().any() for c in columns if c in frame.columns)
 
@@ -294,28 +298,46 @@ kpis[0].metric(
     "Revenue TTM",
     format_value(latest["revenue_ttm"], "money"),
     _growth_delta(latest["revenue_ttm_yoy"]),
+    help=(
+        "Total sales over the last four quarters. "
+        "Why would I care? If nobody's buying what they're selling, the rest of the spreadsheet is just fancy fiction."
+    ),
 )
 kpis[1].metric(
     "Net income TTM",
     format_value(latest["net_income_ttm"], "money"),
     _growth_delta(latest["net_income_ttm_yoy"]),
+    help=(
+        "Profit left after all bills and taxes, trailing four quarters. "
+        "Why would I care? Selling $10 bills for $9 grows sales fast, but doesn't pay the rent."
+    ),
 )
 kpis[2].metric(
     "Free cash flow TTM",
     format_value(latest["fcf_ttm"], "money"),
     _growth_delta(latest["fcf_ttm_yoy"]),
-    help="Operating cash flow − capex, trailing four quarters. Growth uses |prior| as base.",
+    help=(
+        "Operating cash flow − capex, trailing four quarters (growth uses |prior| as base). "
+        "Why would I care? Actual cash left in the wallet after keeping the lights on and the machines running."
+    ),
 )
 kpis[3].metric(
     "Gross margin TTM",
     format_value(latest["gross_margin_ttm"], "percent"),
     _point_delta(latest["gross_margin_ttm"], prior.get("gross_margin_ttm")),
+    help=(
+        "(Revenue − direct cost of goods) / revenue, trailing four quarters. "
+        "Why would I care? How much money is left after making the thing — before paying the office, ads, or the CEO's coffee habit."
+    ),
 )
 kpis[4].metric(
     "ROA TTM",
     format_value(latest["roa_ttm"], "percent"),
     _point_delta(latest["roa_ttm"], prior.get("roa_ttm")),
-    help="TTM net income / average total assets of the last four quarters.",
+    help=(
+        "TTM net income / average total assets of the last four quarters. "
+        "Why would I care? How much profit they squeeze out of all the stuff they own. A lemonade stand making $50 beats a $10M factory making $50."
+    ),
 )
 piotroski_delta = (
     None
@@ -328,7 +350,10 @@ kpis[5].metric(
     if latest["piotroski_f_score"] is not None
     else "—",
     piotroski_delta,
-    help="TTM adaptation of the 9 Piotroski tests; missing inputs count as not met.",
+    help=(
+        "TTM adaptation of the 9 Piotroski tests; missing inputs count as not met. "
+        "Why would I care? A quick nine-point checkup for the business — 8–9 is purring, 0–2 is making weird noises under the hood."
+    ),
 )
 
 percentiles = _sector_percentiles(cik, _data_version("quality", "companies"))
@@ -387,9 +412,12 @@ if missing_quarters:
 
 # (a) Revenue & earnings
 st.subheader("Revenue and earnings")
-st.caption(
-    "Bars are single-quarter revenue (seasonality shows here); lines are trailing-twelve-month "
-    "totals, which smooth seasonality. Look for TTM revenue and net income rising together."
+_metric_caption(
+    "Bars are single-quarter revenue (showing seasonal ups and downs); lines are "
+    "trailing-twelve-month totals that smooth them out.",
+    "Tells you whether more people are buying their stuff — and whether the company actually "
+    "gets to keep any of that money. Ideally both lines climb together, instead of sales booming "
+    "while profits quietly pack their bags.",
 )
 _show(
     _value_chart(
@@ -404,9 +432,12 @@ left, right = st.columns(2)
 with left:
     # (b) Margins
     st.subheader("Margins (TTM)")
-    st.caption(
-        "Stable or widening margins suggest pricing power and cost control; a falling gross "
-        "margin while revenue grows can mean growth is being bought."
+    _metric_caption(
+        "Share of each revenue dollar left after direct costs (gross), running the business "
+        "(operating), everything including taxes (net), and real cash spending (FCF).",
+        "High, steady margins mean customers happily pay up without needing a 50%-off coupon "
+        "every weekend. If sales are rising while margins sink, they might just be buying growth "
+        "on sale.",
     )
     _show(
         _value_chart(
@@ -424,9 +455,11 @@ with left:
 with right:
     # (c) Growth
     st.subheader("Growth")
-    st.caption(
-        "TTM revenue growth vs the same quarter a year earlier; acceleration is the change in "
-        "that growth rate from the prior quarter (positive = speeding up)."
+    _metric_caption(
+        "TTM revenue growth vs the same quarter a year earlier; acceleration is how much that "
+        "growth rate sped up or slowed down from last quarter (positive = speeding up).",
+        "Are they flooring the gas pedal or coasting toward the exit? Positive acceleration means "
+        "they're still speeding up; negative means the party might be winding down.",
     )
     _show(
         _value_chart(
@@ -442,9 +475,13 @@ with right:
 
 left, right = st.columns(2)
 with left:
-    st.caption(
+    st.subheader("Rule of 40")
+    _metric_caption(
         "Rule of 40 = TTM revenue growth % + TTM operating margin % (GAAP, so it differs from "
-        "headline non-GAAP figures). At or above 40 is considered healthy for growth companies."
+        "headline non-GAAP figures). At or above 40 is considered healthy for growth companies.",
+        "A sanity check for hype. Growing 60% a year sounds awesome — until you realize they're "
+        "setting 50% of it on fire to do so. Above 40 means they're balancing speed and survival "
+        "instead of just burning cash for sport.",
     )
     _show(
         _value_chart(
@@ -457,9 +494,12 @@ with left:
 with right:
     # (d) Quality
     st.subheader("Quality")
-    st.caption(
+    _metric_caption(
         "ROA = TTM net income / average assets; gross profitability = TTM gross profit / "
-        "average assets (Novy-Marx). Higher and steadier is better."
+        "average assets. Higher and steadier is better.",
+        "How hard does their stuff work for them? Anyone can make a million dollars if you hand "
+        "them a billion-dollar pile of factories — the impressive businesses make it with way "
+        "less clutter.",
     )
     _show(
         _value_chart(
@@ -470,9 +510,13 @@ with right:
         )
     )
 
-st.caption(
-    "Piotroski F-score (0–9) each quarter: 8–9 is strong, 0–2 weak. Missing inputs count as "
-    "'not met', so a low score can partly reflect missing data."
+st.subheader("Piotroski F-score")
+_metric_caption(
+    "Nine pass/fail checks (0–9) each quarter covering profit, cash, debt, and efficiency: "
+    "8–9 is strong, 0–2 weak. Missing inputs count as 'not met', so a low score can partly "
+    "reflect missing data.",
+    "Basically a nine-point checkup for the company's finances. An 8 or 9 means the business is "
+    "eating its vegetables and paying its bills; a 0–2 means check the smoke alarm before buying.",
 )
 _show(
     _value_chart(
@@ -487,9 +531,10 @@ _show(
 left, right = st.columns(2)
 with left:
     st.subheader("Cash vs earnings")
-    st.caption(
-        "Operating cash flow should track or exceed net income. Earnings persistently above "
-        "cash flow are lower quality and can reverse."
+    _metric_caption(
+        "Trailing-twelve-month operating cash flow, net income, and free cash flow side by side.",
+        "Profits on paper are cute, but you can't buy groceries with an IOU. If reported profit "
+        "keeps beating real cash coming through the door, ask where the actual money went.",
     )
     _show(
         _value_chart(
@@ -505,9 +550,12 @@ with left:
 with right:
     st.subheader("Sloan accruals")
     if _has_values(view, "sloan_accruals"):
-        st.caption(
+        _metric_caption(
             f"(TTM net income − TTM operating cash flow) / average assets. Beyond ±{SLOAN_LIMIT:.0%} "
-            "(dashed lines) is flagged; red diamonds mark flagged quarters."
+            "(dashed lines) is flagged; red diamonds mark flagged quarters.",
+            "Measures the gap between 'we swear we made this much' and 'the cash actually hit "
+            "the bank.' Big spikes mean the accountants are doing some creative heavy lifting — "
+            "and reality usually catches up.",
         )
         _show(
             _value_chart(
@@ -525,9 +573,12 @@ with right:
 st.subheader("Balance sheet")
 left, right = st.columns(2)
 with left:
-    st.caption(
-        "Quarter-end balances. Watch liabilities growing faster than assets, or equity "
-        "shrinking (buybacks can also reduce equity)."
+    _metric_caption(
+        "Quarter-end totals for what the company owns (assets), owes (liabilities and long-term "
+        "debt), and has left over (equity).",
+        "The company's closets-and-credit-cards snapshot. You want what they own growing faster "
+        "than what they owe — though shrinking equity can also just mean they're buying back "
+        "their own shares, not necessarily going broke.",
     )
     _show(
         _value_chart(
@@ -542,9 +593,13 @@ with left:
         )
     )
 with right:
-    st.caption(
-        "Current ratio = current assets / current liabilities (below 1 means short-term "
-        "obligations exceed liquid assets). Leverage ratios are blank when equity is zero or negative."
+    _metric_caption(
+        "Current ratio = current assets / current liabilities (below 1 means short-term bills "
+        "exceed liquid assets). Leverage ratios compare debt and liabilities to equity (blank "
+        "when equity is zero or negative).",
+        "Can they pay next month's rent without selling the office furniture? A current ratio "
+        "under 1 means money's tight right now, and sky-high debt-to-equity means the bank owns "
+        "more of the company than shareholders do.",
     )
     _show(
         _value_chart(
@@ -564,9 +619,12 @@ st.subheader("Risk scores")
 if _has_values(view, "altman_z_double_prime_score", "beneish_m_score", "dso"):
     left, middle, right = st.columns(3)
     with left:
-        st.caption(
+        _metric_caption(
             f"Altman Z'' (book-value variant): below {ALTMAN_DISTRESS} is the distress zone "
-            f"(flagged, red diamonds), {ALTMAN_DISTRESS}–{ALTMAN_SAFE} grey, above {ALTMAN_SAFE} safe."
+            f"(flagged, red diamonds), {ALTMAN_DISTRESS}–{ALTMAN_SAFE} grey, above {ALTMAN_SAFE} safe.",
+            "A classic 'is this company about to run out of runway?' meter. Above 2.6 lets you "
+            "sleep easy; below 1.1 means keep your seatbelt buckled — bankruptcy risk is no "
+            "longer just a plot twist.",
         )
         _show(
             _value_chart(
@@ -578,9 +636,12 @@ if _has_values(view, "altman_z_double_prime_score", "beneish_m_score", "dso"):
             )
         )
     with middle:
-        st.caption(
-            f"Beneish M-score: above {BENEISH_LIMIT} flags elevated earnings-manipulation risk. "
-            "Blank when SG&A is not reported. High false-positive rate by design."
+        _metric_caption(
+            f"Beneish M-score: above {BENEISH_LIMIT} flags elevated earnings-manipulation risk "
+            "(blank when SG&A is not reported). High false-positive rate by design.",
+            "The spreadsheet lie detector. Above −1.78 doesn't mean the CEO is headed for prison "
+            "— it trips plenty of false alarms — but it's a nudge to squint harder at the numbers "
+            "before trusting them.",
         )
         _show(
             _value_chart(
@@ -592,9 +653,12 @@ if _has_values(view, "altman_z_double_prime_score", "beneish_m_score", "dso"):
             )
         )
     with right:
-        st.caption(
-            "Days sales outstanding vs TTM revenue. Flagged (red) when DSO rises YoY while "
-            "TTM revenue growth is 5% or less — possible collection or channel-stuffing issues."
+        _metric_caption(
+            "Days sales outstanding: average days customers take to pay after a sale. Flagged "
+            "(red) when DSO rises YoY while TTM revenue growth is 5% or less.",
+            "How long until the check actually clears? If customers are taking longer to pay "
+            "while sales stall, either buyers are dragging their feet or the company is shoving "
+            "extra boxes out the door to make the quarter look good.",
         )
         _show(
             _value_chart(view, {"dso": "DSO (days)"}, "number", flag=("dso_trend_flag", "dso"))
@@ -615,10 +679,13 @@ if prices.is_empty():
     )
 else:
     price_view = prices.filter(pl.col("trade_date") >= start)
-    st.caption(
+    _metric_caption(
         f"{prices['ticker'][0]} split/dividend-adjusted daily close with its 200-day moving "
         f"average, source `{prices['source'][0]}` from {prices['trade_date'].min()} "
-        "(Alpaca SIP, all US exchanges; history begins in 2016)."
+        "(Alpaca SIP, all US exchanges; history begins in 2016).",
+        "What Mr. Market thinks this thing is worth today vs its 200-day mood average. Price "
+        "above the orange line means the crowd is cheerful; below it means either a bargain or "
+        "a falling knife — the charts above help tell which.",
     )
     _show(
         _value_chart(
@@ -645,16 +712,21 @@ if not priced.is_empty():
     if not market_view.is_empty():
         left, right = st.columns(2)
         with left:
-            st.caption(
+            _metric_caption(
                 "Market cap = close on the last trading day on or before the filing date × "
                 "period-end shares outstanding. The market table uses adjusted closes, so values "
-                "before a split or dividends can be misstated."
+                "before a split or dividends can be misstated.",
+                "The price tag to buy the entire company. Handy for a reality check: is this a "
+                "nimble speedboat or a trillion-dollar cruise ship that takes ten miles to turn?",
             )
             _show(_value_chart(market_view, {"market_cap": "Market cap"}, "money", x="trade_date"))
         with right:
-            st.caption(
+            _metric_caption(
                 "FCF yield = TTM free cash flow / market cap at the filing date. Higher means "
-                "cheaper relative to cash generation."
+                "cheaper relative to cash generation.",
+                "If you bought the whole company today, how much cash would it hand back each "
+                "year as a percentage of the price tag? Higher means more cash per dollar spent "
+                "— like finding a bigger slice of cake for the same price.",
             )
             _show(
                 _value_chart(
