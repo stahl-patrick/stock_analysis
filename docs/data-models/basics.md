@@ -72,6 +72,11 @@ quarters. A company keeps its **latest unbroken run** of at least four quarters 
 four mandatory flow metrics; history before the most recent gap is dropped. A company with no
 such run is skipped (`non_contiguous_common_quarters`).
 
+`extract_bulk_company_basics()` includes delisted and unlisted SEC 10-K/10-Q filers by default
+(`publicly_traded_only=False`) so historical backtests are not limited to currently listed
+tickers. Pass `publicly_traded_only=True` to restrict extraction to CIKs in
+`company_tickers.json` (`not_publicly_traded`).
+
 | Attribute | Notes |
 |---|---|
 | `revenue`, `net_income`, `operating_income`, `operating_cash_flow` | Core flow metrics. |

@@ -130,7 +130,7 @@ def extract_bulk_company_basics(
     company_facts_path: Path,
     output_path: Path,
     ticker_reference_path: Path | None = None,
-    publicly_traded_only: bool = True,
+    publicly_traded_only: bool = False,
     diagnostics_path: Path | None = None,
     workers: int = 1,
 ) -> BulkExtractionSummary:
@@ -142,6 +142,9 @@ def extract_bulk_company_basics(
     schema (see `basics_modelling.ipynb`) so both pipelines can feed the same
     `src/stock_analysis/features/` functions for TTM/trend/rule_of_40.
 
+    Includes delisted/unlisted SEC 10-K/10-Q filers by default (`publicly_traded_only=False`).
+    Set `publicly_traded_only=True` to restrict to CIKs in `ticker_reference_path`.
+
     `diagnostics_path` is the directory for the concept-inventory parquet and the
     run summary json (parsing diagnostics, not part of the `basics` data model).
     Defaults to `output_path`'s own directory if not given.
@@ -152,22 +155,21 @@ def extract_bulk_company_basics(
         raise ValueError("workers must be at least 1")
     company_facts_path = company_facts_path.expanduser().resolve()
     output_path = output_path.expanduser().resolve()
-    if ticker_reference_path is None:
-        ticker_reference_path = company_facts_path.parent / "reference" / "company_tickers.json"
 
     all_source_files = sorted(company_facts_path.glob("CIK*.json"))
     if not all_source_files:
         raise FileNotFoundError(f"No CIK*.json files found under {company_facts_path}")
 
-    ticker_by_cik = _load_tickers(ticker_reference_path.expanduser())
-    if publicly_traded_only and not ticker_by_cik:
-        raise FileNotFoundError(
-            f"A non-empty SEC ticker reference is required: {ticker_reference_path}"
-        )
-
     source_files = all_source_files
     excluded_source_files = 0
     if publicly_traded_only:
+        if ticker_reference_path is None:
+            ticker_reference_path = company_facts_path.parent / "reference" / "company_tickers.json"
+        ticker_by_cik = _load_tickers(ticker_reference_path.expanduser())
+        if not ticker_by_cik:
+            raise FileNotFoundError(
+                f"A non-empty SEC ticker reference is required: {ticker_reference_path}"
+            )
         source_files = [
             source_path
             for source_path in all_source_files

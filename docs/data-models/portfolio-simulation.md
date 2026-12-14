@@ -11,12 +11,19 @@ between policies, not a proven best policy.
 
 ## Inputs
 
-`build_simulation_prices(raw_daily_prices, total_return, listing_history, *, ciks, start_date, end_date)`
+`build_simulation_prices(raw_daily_prices, total_return, listing_history, *, ciks, start_date, end_date, security_master=None)`
 returns `(prices, delistings)`.
 
 - **Prices:** one source on the `raw` basis (the notebook uses `alpaca_sip`). Companies are keyed
   `instrument_id` = 10-digit CIK; the benchmark is keyed by its ticker, `IVV`. Only `open` and
   `close` are used. The notebook loads only CIKs that were ever `buyable` in any strategy.
+- **Security master:** when `security_master` is passed, company bars are resolved through
+  `select_security_master_prices` (dated CIK intervals, including delisted and renamed tickers,
+  excluding ambiguous symbol reuse) instead of today's primary-series filter. `portfolio_simulation.ipynb`
+  loads `data/modelled/market_data/security_master.parquet`, passes it to `build_simulation_prices(...)`,
+  tracks it in `manifest["input_files"]`, and records `"security_master_used": True` in `manifest.json`.
+  `survivorship_controlled` remains `False`: full survivorship control still requires historical
+  delisted CIK-to-ticker bridging.
 - **Corporate actions:** `split_ratio` and `cash_dividend` joined from `total_return` on
   `(ticker, trade_date)`; nulls become 1.0 and 0.0. `unhandled_actions` (for example spin-offs)
   are carried as a list.

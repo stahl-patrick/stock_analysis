@@ -26,6 +26,7 @@ def test_bulk_company_basics_matches_known_msft_values(tmp_path: Path, workers: 
         company_facts_path=source_directory,
         output_path=output_path,
         ticker_reference_path=Path("~/data/edgar/reference/company_tickers.json").expanduser(),
+        publicly_traded_only=True,
         workers=workers,
     )
 

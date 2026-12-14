@@ -77,7 +77,6 @@ def refresh_fundamentals(
     summary = extract_bulk_company_basics(
         company_facts_path=edgar_path / "companyfacts",
         output_path=basics_path,
-        ticker_reference_path=edgar_path / "reference" / "company_tickers.json",
         diagnostics_path=diagnostics_path,
         workers=workers,
     )

@@ -6,6 +6,7 @@ Project documentation for the SEC filing analysis pipeline.
 
 | Area | What's here |
 |---|---|
+| [project-overview.md](project-overview.md) | **Start here (agent briefing).** High-level summary of core ideas, architecture, data sources, metrics, strategies, dashboard pages, and limitations. |
 | [architecture.md](architecture.md) | Pipeline overview, data-flow diagram, notebooks, data folders. |
 | [dashboard.md](dashboard.md) | Streamlit app: published pages (watchlist, financial-statement learning, company analysis, activist campaigns) and local-discovery pages (portfolio simulation, market regimes). |
 | [homelab-schedule.md](homelab-schedule.md) | Unattended refresh scripts, scheduling, and the container image. |

@@ -17,8 +17,11 @@ and bounded Alpaca SIP raw-bar backfill for delisted/historical tickers (`script
 are implemented; see [../data-models/security-master.md](../data-models/security-master.md).
 Remaining before research-grade backtesting:
 
-- run `scripts/backfill_delisted_prices.py --fetch` against Alpaca SIP and wire
-  `select_security_master_prices` into the backtest/simulation price loaders;
+- ~~run `scripts/backfill_delisted_prices.py --fetch` against Alpaca SIP and wire
+  `select_security_master_prices` into the backtest/simulation price loaders~~ **Done**
+  (backfill run and wired into `scripts/run_regime_simulations.py`, `notebooks/strategy_decisions.ipynb`,
+  and `notebooks/portfolio_simulation.ipynb`); full survivorship-free delisted coverage still needs
+  historical CIK-to-ticker/CUSIP bridging for delisted SEC filers;
 - retain source/bar versions so later provider adjustments cannot rewrite history silently
   (lower priority: total returns are computed from raw closes and stored actions);
 - value spin-offs and rights (now flagged as unhandled, with null returns);
