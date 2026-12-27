@@ -1,7 +1,8 @@
 """Build and publish unified daily market-regime tables from daily_prices.parquet and FRED.
 
-Computes R1 (benchmark close > MA200), Layer B (Trend x Volatility), and optional
-Layer A (Macro & Liquidity from FRED/ALFRED) regimes and writes:
+Computes benchmark close vs MA200, market structure (trend x volatility), global regime
+breadth (regional index ETFs above their MA200, when priced), and optional macro & liquidity
+(FRED/ALFRED) regimes and writes:
   - data/modelled/market_data/market_regimes.parquet (long format)
   - data/modelled/market_data/market_regime_daily.parquet (wide daily format)
 
@@ -27,12 +28,18 @@ from _common import (
     load_project_env,
     write_parquet_atomic,
 )
-from stock_analysis.market_data.build_macro_regime import LAYER_A_INDICATOR
+from stock_analysis.market_data.build_global_breadth_regime import (
+    GLOBAL_BREADTH_INDICATOR,
+    GLOBAL_BREADTH_TICKERS,
+)
+from stock_analysis.market_data.build_macro_regime import MACRO_REGIME_INDICATOR
 from stock_analysis.market_data.build_market_regimes import (
-    R1_INDICATOR,
+    BENCHMARK_MA200_INDICATOR,
     build_all_market_regimes,
 )
-from stock_analysis.market_data.build_market_structure_regime import LAYER_B_INDICATOR
+from stock_analysis.market_data.build_market_structure_regime import (
+    MARKET_STRUCTURE_INDICATOR,
+)
 from stock_analysis.market_data.fetch_fred_series import (
     fetch_and_save_fred_series,
     load_fred_raw_series,
@@ -98,7 +105,7 @@ def refresh_market_regimes(
 
     prices = (
         scan.filter(
-            (pl.col("ticker") == benchmark_ticker)
+            pl.col("ticker").is_in([benchmark_ticker, *GLOBAL_BREADTH_TICKERS])
             & (pl.col("source") == source)
             & (pl.col("adjustment") == adjustment)
         )
@@ -123,15 +130,15 @@ def refresh_market_regimes(
     write_parquet_atomic(long_regimes, market_data / "market_regimes.parquet")
     write_parquet_atomic(daily_wide, market_data / "market_regime_daily.parquet")
 
-    r1_rows = long_regimes.filter(pl.col("indicator") == R1_INDICATOR)
+    ma200_rows = long_regimes.filter(pl.col("indicator") == BENCHMARK_MA200_INDICATOR)
     min_date = daily_wide["observation_date"].min()
     max_date = daily_wide["observation_date"].max()
     has_rows = daily_wide.height > 0
-    latest_r1 = daily_wide[R1_INDICATOR][-1] if has_rows else None
-    latest_layer_b = daily_wide[LAYER_B_INDICATOR][-1] if has_rows else None
-    latest_layer_a = (
-        daily_wide[LAYER_A_INDICATOR][-1]
-        if has_rows and LAYER_A_INDICATOR in daily_wide.columns
+    latest_ma200 = daily_wide[BENCHMARK_MA200_INDICATOR][-1] if has_rows else None
+    latest_market_structure = daily_wide[MARKET_STRUCTURE_INDICATOR][-1] if has_rows else None
+    latest_macro = (
+        daily_wide[MACRO_REGIME_INDICATOR][-1]
+        if has_rows and MACRO_REGIME_INDICATOR in daily_wide.columns
         else None
     )
 
@@ -144,12 +151,17 @@ def refresh_market_regimes(
         "indicators": sorted(long_regimes["indicator"].unique().to_list()),
         "first_date": min_date.isoformat() if min_date is not None else None,
         "last_date": max_date.isoformat() if max_date is not None else None,
-        "r1_on": int((r1_rows["regime"] == "r1_on").sum()),
-        "r1_off": int((r1_rows["regime"] == "r1_off").sum()),
-        "r1_null": int(r1_rows["regime"].null_count()),
-        "latest_r1": latest_r1,
-        "latest_layer_b": latest_layer_b,
-        "latest_layer_a": latest_layer_a,
+        "above_ma200": int((ma200_rows["regime"] == "above_ma200").sum()),
+        "below_ma200": int((ma200_rows["regime"] == "below_ma200").sum()),
+        "ma200_null": int(ma200_rows["regime"].null_count()),
+        "latest_benchmark_above_ma200": latest_ma200,
+        "latest_market_structure_regime": latest_market_structure,
+        "latest_macro_regime": latest_macro,
+        "latest_global_regime_breadth": (
+            daily_wide[GLOBAL_BREADTH_INDICATOR][-1]
+            if has_rows and GLOBAL_BREADTH_INDICATOR in daily_wide.columns
+            else None
+        ),
     }
     logger.info("Market regimes refreshed: %s", summary)
     return summary

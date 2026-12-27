@@ -332,7 +332,7 @@ _SNAPSHOT_COLUMNS: tuple[str, ...] = (
     "benchmark_close",
     "benchmark_ma200",
     "trend_is_bull",
-    "r1_market_trend",
+    "benchmark_above_ma200",
     "realized_vol_21d",
     "vix_close",
     "vix_available_date",
@@ -340,22 +340,22 @@ _SNAPSHOT_COLUMNS: tuple[str, ...] = (
     "volatility_median_252d",
     "volatility_source",
     "is_high_vol",
-    "r4_volatility",
-    "layer_b_market_structure",
+    "volatility_vs_1y_median",
+    "market_structure_regime",
     "walcl",
     "wtregen",
     "rrpontsyd",
     "net_liquidity",
     "net_liquidity_change_126d_pct",
     "liquidity_expanding",
-    "r5_liquidity",
+    "fed_net_liquidity_direction",
     "dgs10",
     "dgs10_change_126d",
     "dfii10",
     "dfii10_change_126d",
     "t10y2y",
     "rates_rising",
-    "r3_rate_direction",
+    "rate_direction_10y",
     "cpi_yoy",
     "cpi_yoy_change_6m",
     "cpi_available_date",
@@ -373,8 +373,8 @@ _SNAPSHOT_COLUMNS: tuple[str, ...] = (
     "hy_oas",
     "hy_oas_median_756d",
     "hy_oas_stress",
-    "r2_credit_stress",
-    "layer_a_macro_regime",
+    "credit_spread_stress",
+    "macro_regime",
 )
 
 
@@ -422,9 +422,11 @@ def latest_regime_snapshot(daily: pl.DataFrame) -> dict[str, Any]:
         if col in latest_row:
             snapshot[col] = _clean_scalar(latest_row[col])
 
-    # Derive R1 from trend_is_bull when not explicitly present in the wide table.
-    if snapshot["r1_market_trend"] is None and snapshot["trend_is_bull"] is not None:
-        snapshot["r1_market_trend"] = "r1_on" if snapshot["trend_is_bull"] else "r1_off"
+    # Derive benchmark_above_ma200 from trend_is_bull when not explicitly present in the wide table.
+    if snapshot["benchmark_above_ma200"] is None and snapshot["trend_is_bull"] is not None:
+        snapshot["benchmark_above_ma200"] = (
+            "above_ma200" if snapshot["trend_is_bull"] else "below_ma200"
+        )
 
     close = snapshot["benchmark_close"]
     ma200 = snapshot["benchmark_ma200"]
@@ -621,8 +623,8 @@ def build_overall_picture(snapshot: dict[str, Any]) -> str:
     obs_date = snapshot.get("observation_date")
     date_text = obs_date.isoformat() if isinstance(obs_date, date) else "the latest available session"
 
-    layer_a = snapshot.get("layer_a_macro_regime")
-    layer_b = snapshot.get("layer_b_market_structure")
+    layer_a = snapshot.get("macro_regime")
+    layer_b = snapshot.get("market_structure_regime")
 
     a_info = LAYER_A_DESCRIPTIONS.get(layer_a) if isinstance(layer_a, str) else None
     b_info = LAYER_B_DESCRIPTIONS.get(layer_b) if isinstance(layer_b, str) else None
@@ -705,9 +707,9 @@ def regime_distribution(
     )
     total = int(counts["sessions"].sum())
 
-    if column == "layer_a_macro_regime":
+    if column == "macro_regime":
         order_map = {name: idx for idx, name in enumerate(LAYER_A_ORDER)}
-    elif column == "layer_b_market_structure":
+    elif column == "market_structure_regime":
         order_map = {name: idx for idx, name in enumerate(LAYER_B_ORDER)}
     else:
         order_map = {}

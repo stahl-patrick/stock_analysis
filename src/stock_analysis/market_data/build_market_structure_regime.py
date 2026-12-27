@@ -8,16 +8,16 @@ from stock_analysis.market_data.select_daily_price_series import (
     select_daily_price_series,
 )
 
-LAYER_B_INDICATOR = "layer_b_market_structure"
-R4_VOLATILITY_INDICATOR = "r4_volatility"
+MARKET_STRUCTURE_INDICATOR = "market_structure_regime"
+VOLATILITY_VS_MEDIAN_INDICATOR = "volatility_vs_1y_median"
 
-LAYER_B_REGIME_LABELS = (
+MARKET_STRUCTURE_REGIME_LABELS = (
     "low_vol_bull",
     "high_vol_bull",
     "low_vol_bear",
     "high_vol_bear",
 )
-R4_VOLATILITY_LABELS = ("r4_high_vol", "r4_low_vol")
+VOLATILITY_VS_MEDIAN_LABELS = ("high_volatility", "low_volatility")
 
 _LONG_REGIME_COLUMNS = (
     "observation_date",
@@ -184,11 +184,11 @@ def build_market_structure_regime(
         )
         .with_columns(
             pl.when(pl.col("is_high_vol") == True)  # noqa: E712
-            .then(pl.lit("r4_high_vol", dtype=pl.String))
+            .then(pl.lit("high_volatility", dtype=pl.String))
             .when(pl.col("is_high_vol") == False)  # noqa: E712
-            .then(pl.lit("r4_low_vol", dtype=pl.String))
+            .then(pl.lit("low_volatility", dtype=pl.String))
             .otherwise(pl.lit(None, dtype=pl.String))
-            .alias("r4_volatility"),
+            .alias(VOLATILITY_VS_MEDIAN_INDICATOR),
             pl.when(
                 (pl.col("trend_is_bull") == True)  # noqa: E712
                 & (pl.col("is_high_vol") == False)  # noqa: E712
@@ -210,7 +210,7 @@ def build_market_structure_regime(
             )
             .then(pl.lit("high_vol_bear", dtype=pl.String))
             .otherwise(pl.lit(None, dtype=pl.String))
-            .alias("layer_b_market_structure"),
+            .alias(MARKET_STRUCTURE_INDICATOR),
         )
         .select(
             "observation_date",
@@ -225,8 +225,8 @@ def build_market_structure_regime(
             "volatility_median_252d",
             "volatility_source",
             "is_high_vol",
-            "r4_volatility",
-            "layer_b_market_structure",
+            VOLATILITY_VS_MEDIAN_INDICATOR,
+            MARKET_STRUCTURE_INDICATOR,
             "source",
             "adjustment",
         )
@@ -235,7 +235,7 @@ def build_market_structure_regime(
 
 
 def market_structure_to_long_regimes(structure_df: pl.DataFrame) -> pl.DataFrame:
-    """Convert wide Layer B structure output into long-format `market_regimes` rows."""
+    """Convert wide market-structure output into long-format `market_regimes` rows."""
     required = {
         "observation_date",
         "benchmark_ticker",
@@ -245,8 +245,8 @@ def market_structure_to_long_regimes(structure_df: pl.DataFrame) -> pl.DataFrame
         "volatility_value",
         "volatility_median_252d",
         "is_high_vol",
-        "r4_volatility",
-        "layer_b_market_structure",
+        VOLATILITY_VS_MEDIAN_INDICATOR,
+        MARKET_STRUCTURE_INDICATOR,
         "source",
         "adjustment",
     }
@@ -261,9 +261,9 @@ def market_structure_to_long_regimes(structure_df: pl.DataFrame) -> pl.DataFrame
         & pl.col("volatility_median_252d").is_not_null()
         & (pl.col("volatility_median_252d") > 0)
     )
-    r4_rows = structure_df.select(
+    vol_rows = structure_df.select(
         pl.col("observation_date").cast(pl.Date),
-        pl.lit(R4_VOLATILITY_INDICATOR, dtype=pl.String).alias("indicator"),
+        pl.lit(VOLATILITY_VS_MEDIAN_INDICATOR, dtype=pl.String).alias("indicator"),
         pl.col("benchmark_ticker").cast(pl.String),
         pl.col("benchmark_close").cast(pl.Float64),
         pl.col("benchmark_ma200").cast(pl.Float64),
@@ -272,7 +272,7 @@ def market_structure_to_long_regimes(structure_df: pl.DataFrame) -> pl.DataFrame
         .otherwise(pl.lit(None, dtype=pl.Float64))
         .alias("indicator_value"),
         pl.col("is_high_vol").cast(pl.Boolean).alias("is_on"),
-        pl.col("r4_volatility").cast(pl.String).alias("regime"),
+        pl.col(VOLATILITY_VS_MEDIAN_INDICATOR).cast(pl.String).alias("regime"),
         pl.col("source").cast(pl.String),
         pl.col("adjustment").cast(pl.String),
     )
@@ -285,9 +285,9 @@ def market_structure_to_long_regimes(structure_df: pl.DataFrame) -> pl.DataFrame
     both_axes_known = (
         pl.col("trend_is_bull").is_not_null() & pl.col("is_high_vol").is_not_null()
     )
-    layer_b_rows = structure_df.select(
+    structure_rows = structure_df.select(
         pl.col("observation_date").cast(pl.Date),
-        pl.lit(LAYER_B_INDICATOR, dtype=pl.String).alias("indicator"),
+        pl.lit(MARKET_STRUCTURE_INDICATOR, dtype=pl.String).alias("indicator"),
         pl.col("benchmark_ticker").cast(pl.String),
         pl.col("benchmark_close").cast(pl.Float64),
         pl.col("benchmark_ma200").cast(pl.Float64),
@@ -299,13 +299,13 @@ def market_structure_to_long_regimes(structure_df: pl.DataFrame) -> pl.DataFrame
         .then(pl.col("trend_is_bull") & (~pl.col("is_high_vol")))
         .otherwise(pl.lit(None, dtype=pl.Boolean))
         .alias("is_on"),
-        pl.col("layer_b_market_structure").cast(pl.String).alias("regime"),
+        pl.col(MARKET_STRUCTURE_INDICATOR).cast(pl.String).alias("regime"),
         pl.col("source").cast(pl.String),
         pl.col("adjustment").cast(pl.String),
     )
 
     return (
-        pl.concat([r4_rows, layer_b_rows], how="vertical")
+        pl.concat([vol_rows, structure_rows], how="vertical")
         .select(*_LONG_REGIME_COLUMNS)
         .sort(["indicator", "observation_date"])
     )

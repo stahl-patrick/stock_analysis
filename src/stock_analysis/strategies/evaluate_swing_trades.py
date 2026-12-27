@@ -54,12 +54,12 @@ def evaluate_swing_trades(
         slippage_bps=slippage_bps,
     )
 
-    r1_dtype = (
-        strategy_state.schema["r1_market_trend"]
-        if "r1_market_trend" in strategy_state.columns
+    ma200_dtype = (
+        strategy_state.schema["benchmark_above_ma200"]
+        if "benchmark_above_ma200" in strategy_state.columns
         else pl.String
     )
-    trades_schema = _trades_schema(r1_dtype)
+    trades_schema = _trades_schema(ma200_dtype)
 
     if timeframes is None:
         eval_windows: list[tuple[str, date | None, date | None]] = [("all", None, None)]
@@ -212,7 +212,7 @@ def _trades_schema(r1_dtype: pl.DataType) -> dict[str, pl.DataType]:
         "gross_return": pl.Float64,
         "net_return": pl.Float64,
         "r_multiple": pl.Float64,
-        "r1_market_trend": r1_dtype,
+        "benchmark_above_ma200": r1_dtype,
     }
 
 
@@ -223,9 +223,9 @@ def _extract_signals(strategy_state: pl.DataFrame, signal_col: str) -> pl.DataFr
         else pl.lit(None, dtype=pl.String).alias("ticker")
     )
     r1_expr = (
-        pl.col("r1_market_trend")
-        if "r1_market_trend" in strategy_state.columns
-        else pl.lit(None, dtype=pl.String).alias("r1_market_trend")
+        pl.col("benchmark_above_ma200")
+        if "benchmark_above_ma200" in strategy_state.columns
+        else pl.lit(None, dtype=pl.String).alias("benchmark_above_ma200")
     )
     return (
         strategy_state.filter(pl.col(signal_col).fill_null(False))
@@ -299,7 +299,7 @@ def _index_signals(
             zip(
                 group["signal_date"].to_list(),
                 group["ticker"].to_list(),
-                group["r1_market_trend"].to_list(),
+                group["benchmark_above_ma200"].to_list(),
                 strict=True,
             )
         )
@@ -340,7 +340,7 @@ def _simulate_cik_trades(
     trades: list[dict[str, Any]] = []
     last_exit_date: date | None = None
 
-    for signal_date, ticker, r1_market_trend in signals:
+    for signal_date, ticker, benchmark_above_ma200 in signals:
         if start_date is not None and signal_date < start_date:
             continue
         if end_date is not None and signal_date > end_date:
@@ -463,7 +463,7 @@ def _simulate_cik_trades(
                 "gross_return": gross_return,
                 "net_return": net_return,
                 "r_multiple": r_multiple,
-                "r1_market_trend": r1_market_trend,
+                "benchmark_above_ma200": benchmark_above_ma200,
             }
         )
 

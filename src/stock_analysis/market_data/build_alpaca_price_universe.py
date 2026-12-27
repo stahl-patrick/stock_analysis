@@ -9,14 +9,22 @@ UNIVERSE_SCHEMA = {
     "instrument_type": pl.String,
 }
 
+# IVV is the US benchmark; the regional ETFs feed cross-market regime research (global breadth).
+BENCHMARK_TICKERS: tuple[str, ...] = (
+    "IVV",
+    "EFA", "VGK", "EZU",  # developed ex-US, Europe, Eurozone
+    "EWJ", "EWY", "EWT",  # Japan, South Korea, Taiwan
+    "EEM", "FXI", "EWZ", "INDA",  # emerging markets, China, Brazil, India
+)
+
 
 def build_alpaca_price_universe(
     companies: pl.DataFrame,
     ciks: list[str] | None = None,
     *,
-    benchmark_tickers: tuple[str, ...] = ("IVV",),
+    benchmark_tickers: tuple[str, ...] = BENCHMARK_TICKERS,
 ) -> pl.DataFrame:
-    """One Alpaca symbol per SEC company, plus benchmark ETFs.
+    """One Alpaca symbol per SEC company, plus benchmark and regional index ETFs.
 
     A company's symbol is its first SEC ticker (the companies dimension's primary
     ticker), skipped when that listing is OTC, which Alpaca's SIP feed does not cover.

@@ -291,7 +291,7 @@ def test_growth_scores_gates_and_severe_only_veto() -> None:
 def _regimes(rows: list[tuple[date, str]]) -> pl.DataFrame:
     return pl.DataFrame(
         [
-            {"observation_date": d, "indicator": "r1_market_trend", "regime": regime}
+            {"observation_date": d, "indicator": "benchmark_above_ma200", "regime": regime}
             for d, regime in rows
         ]
     )
@@ -316,8 +316,8 @@ def test_qvm_trend_requires_and_applies_r1_market_brake() -> None:
     with pytest.raises(ValueError, match="market_regimes"):
         score_strategy_sessions(definition, features, adjusted, raw)
 
-    # R1 is attached strictly before trade_date: d1 sees (d1 - 1) = r1_on, d2 sees d1 = r1_off.
-    regimes = _regimes([(d1 - timedelta(days=1), "r1_on"), (d1, "r1_off")])
+    # R1 is attached strictly before trade_date: d1 sees (d1 - 1) = above_ma200, d2 sees d1 = below_ma200.
+    regimes = _regimes([(d1 - timedelta(days=1), "above_ma200"), (d1, "below_ma200")])
     result = score_strategy_sessions(definition, features, adjusted, raw, market_regimes=regimes)
     qvm_baseline = score_strategy_sessions(
         replace(QVM_V1, minimum_market_cap=0.0), features, adjusted, raw
@@ -414,7 +414,7 @@ def test_momentum_sector_quality_ma50_gates_and_below_ma50_exit() -> None:
                 }
             )
     adjusted, raw = _prices(price_rows)
-    regimes = _regimes([(first, "r1_on")])
+    regimes = _regimes([(first, "above_ma200")])
 
     result = score_strategy_sessions(
         definition,
@@ -495,7 +495,7 @@ def test_swing_pullback_and_reversal_gate() -> None:
         raw,
         start_date=eval_day,
         end_date=eval_day,
-        market_regimes=_regimes([(first, "r1_on")]),
+        market_regimes=_regimes([(first, "above_ma200")]),
     ).sort("cik")
     assert on_result["entry_gate"].to_list() == [True, False, False]
     assert on_result["pullback_from_20d_high"][0] == pytest.approx((20.14 - 18.8) / 20.14)
@@ -507,7 +507,7 @@ def test_swing_pullback_and_reversal_gate() -> None:
         raw,
         start_date=eval_day,
         end_date=eval_day,
-        market_regimes=_regimes([(first, "r1_off")]),
+        market_regimes=_regimes([(first, "below_ma200")]),
     ).sort("cik")
     assert off_result["entry_gate"].to_list() == [False, False, False]
 
@@ -589,8 +589,8 @@ def test_swing_v2_stricter_gates_reject_loose_v1_signals() -> None:
         [
             {
                 "observation_date": first + timedelta(days=i),
-                "indicator": "r1_market_trend",
-                "regime": "r1_on",
+                "indicator": "benchmark_above_ma200",
+                "regime": "above_ma200",
                 "benchmark_close": 100.0 + 30.0 * (i / 63.0),
             }
             for i in range(65)

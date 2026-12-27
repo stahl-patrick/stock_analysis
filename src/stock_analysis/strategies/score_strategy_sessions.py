@@ -5,7 +5,10 @@ from datetime import date, timedelta
 import polars as pl
 
 from stock_analysis.backtest.build_rebalance_panel import _single_basis
-from stock_analysis.market_data.build_market_regimes import attach_rebalance_regimes
+from stock_analysis.market_data.build_market_regimes import (
+    BENCHMARK_MA200_INDICATOR,
+    attach_rebalance_regimes,
+)
 from stock_analysis.strategies.strategy_definitions import StrategyDefinition
 from stock_analysis.watchlist.score_watchlist_strategies import (
     QUALITY_WEIGHTS,
@@ -63,7 +66,7 @@ _TECHNICAL_OUTPUT_COLUMNS = [
     "entry_gate",
 ]
 _FACTOR_OUTPUT_COLUMNS = ["piotroski_f_score", "net_share_issuance", "entry_gate"]
-_OPTIONAL_OUTPUT_COLUMNS = ["r1_market_trend", "entry_gate"]
+_OPTIONAL_OUTPUT_COLUMNS = [BENCHMARK_MA200_INDICATOR, "entry_gate"]
 
 
 def _red_flag_expressions(
@@ -147,7 +150,7 @@ def _attach_benchmark_ret_63d(
 ) -> pl.DataFrame:
     """Attach benchmark 63-session return observed strictly before trade_date."""
     selected = (
-        market_regimes.filter(pl.col("indicator") == "r1_market_trend")
+        market_regimes.filter(pl.col("indicator") == BENCHMARK_MA200_INDICATOR)
         if "indicator" in market_regimes.columns
         else market_regimes
     )
@@ -278,8 +281,8 @@ def _add_momentum_or_swing_scores(
             & (pl.col("close") > 0)
             & ((pl.col("_atr_14") / pl.col("close")) <= definition.max_atr_pct)
         )
-    if definition.require_market_regime_on and "r1_market_trend" in scored.columns:
-        entry_gate = entry_gate & (pl.col("r1_market_trend") == "r1_on")
+    if definition.require_market_regime_on and BENCHMARK_MA200_INDICATOR in scored.columns:
+        entry_gate = entry_gate & (pl.col(BENCHMARK_MA200_INDICATOR) == "above_ma200")
 
     return scored.with_columns(
         pl.lit(definition.strategy_id).alias("strategy"),
@@ -305,8 +308,8 @@ def _add_value_fscore_scores(
         entry_gate = entry_gate & (
             pl.col("piotroski_f_score") >= definition.minimum_piotroski_f_score
         )
-    if definition.require_market_regime_on and "r1_market_trend" in scored.columns:
-        entry_gate = entry_gate & (pl.col("r1_market_trend") == "r1_on")
+    if definition.require_market_regime_on and BENCHMARK_MA200_INDICATOR in scored.columns:
+        entry_gate = entry_gate & (pl.col(BENCHMARK_MA200_INDICATOR) == "above_ma200")
     return scored.with_columns(
         pl.lit(definition.strategy_id).alias("strategy"),
         (
@@ -335,8 +338,8 @@ def _add_cannibal_scores(definition: StrategyDefinition, frame: pl.DataFrame) ->
         entry_gate = entry_gate & (
             pl.col("net_share_issuance") >= definition.minimum_net_share_issuance
         )
-    if definition.require_market_regime_on and "r1_market_trend" in scored.columns:
-        entry_gate = entry_gate & (pl.col("r1_market_trend") == "r1_on")
+    if definition.require_market_regime_on and BENCHMARK_MA200_INDICATOR in scored.columns:
+        entry_gate = entry_gate & (pl.col(BENCHMARK_MA200_INDICATOR) == "above_ma200")
     return scored.with_columns(
         pl.lit(definition.strategy_id).alias("strategy"),
         (
@@ -386,8 +389,8 @@ def _add_growth_scores(definition: StrategyDefinition, frame: pl.DataFrame) -> p
         )
     if definition.require_positive_operating_cash_flow:
         entry_gate = entry_gate & (pl.col("operating_cash_flow_ttm") > 0)
-    if definition.require_market_regime_on and "r1_market_trend" in scored.columns:
-        entry_gate = entry_gate & (pl.col("r1_market_trend") == "r1_on")
+    if definition.require_market_regime_on and BENCHMARK_MA200_INDICATOR in scored.columns:
+        entry_gate = entry_gate & (pl.col(BENCHMARK_MA200_INDICATOR) == "above_ma200")
     fundamental_count = pl.sum_horizontal(
         [pl.col(column).is_not_null().cast(pl.Int8) for column in fundamentals]
     )
@@ -614,7 +617,7 @@ def score_strategy_sessions(
             sessions,
             market_regimes,
             date_column="trade_date",
-            indicator="r1_market_trend",
+            indicator=BENCHMARK_MA200_INDICATOR,
         )
         if definition.require_relative_strength and "benchmark_close" in market_regimes.columns:
             sessions = _attach_benchmark_ret_63d(sessions, market_regimes)
@@ -633,9 +636,11 @@ def score_strategy_sessions(
         scored_base = add_strategy_scores(sessions_with_date).filter(
             pl.col("strategy") == base_strategy
         )
-        if definition.require_market_regime_on and "r1_market_trend" in scored_base.columns:
+        if definition.require_market_regime_on and BENCHMARK_MA200_INDICATOR in scored_base.columns:
             scored_base = scored_base.with_columns(
-                (pl.col("r1_market_trend") == "r1_on").fill_null(False).alias("entry_gate")
+                (pl.col(BENCHMARK_MA200_INDICATOR) == "above_ma200")
+                .fill_null(False)
+                .alias("entry_gate")
             )
 
     scored = (

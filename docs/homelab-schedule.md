@@ -52,7 +52,7 @@ recent forensic filing events), and prepends a compact summary to
 recent executions).
 
 With `--alpaca`, the watchlist step fetches Alpaca SIP daily bars for the primary ticker of
-every company with fundamentals (plus the benchmark `IVV`), then rebuilds the market models;
+every company with fundamentals (plus the benchmark `IVV` and 10 regional index ETFs), then rebuilds the market models;
 the `corporate_actions` step follows. Without it, the watchlist step rebuilds the market
 models from the existing `daily_prices.parquet` when that file exists (`--refresh-market`
 forces, `--skip-market` skips this). See [data-models/market-data.md](data-models/market-data.md)
@@ -81,6 +81,8 @@ relative-staleness flag do not establish that the whole price table is current.
 **Pre-2016 history (ad hoc, not scheduled):** download Stooq's `d_us_txt.zip` manually into
 `data/raw/stooq/` and run `scripts/backfill_stooq_history.py` (see the table below). It needs
 about 4 GiB of memory. Market models use this history only before a company's first SIP bar.
+`--benchmarks-only` adds or replaces only the benchmark ETF history and keeps the Stooq
+stock rows.
 
 ### Individual step scripts
 
@@ -90,7 +92,7 @@ about 4 GiB of memory. Market models use this history only before a company's fi
 | [../scripts/refresh_fundamentals.py](../scripts/refresh_fundamentals.py) | Extract bulk `basics`, `quality_features`, and `red_flags` from `companyfacts/`. | `--download` (pulls `companyfacts.zip` + reference only), `--cik 0000789019` (repeatable per-CIK refresh), `--workers 4` |
 | [../scripts/refresh_watchlist.py](../scripts/refresh_watchlist.py) | Optionally fetch Alpaca SIP prices (`--alpaca`, needs Alpaca keys) and rebuild market models, then publish `watchlist.parquet`, Form 4 / 13D / 13G ownership, and `NT 10-K/Q` + `8-K` (`4.01`, `4.02`, `5.02`, `2.02`) events. | `--alpaca`, `--refresh-market`, `--price-start 2016-01-01`, `--alpaca-requests-per-minute 180`, `--skip-ownership`, `--skip-events`, `--top-n 100`, `--ownership-top-n 25` |
 | [../scripts/refresh_corporate_actions.py](../scripts/refresh_corporate_actions.py) | Fetch Alpaca corporate actions (holder actions for priced tickers, delistings and renames market-wide) and rebuild `total_return` and `listing_history` ([data model](data-models/corporate-actions.md)). Needs Alpaca keys. | `--source alpaca_sip`, `--start`, `--end`, `--requests-per-minute 180` |
-| [../scripts/backfill_stooq_history.py](../scripts/backfill_stooq_history.py) | Ad hoc: add pre-2016 history from a manually downloaded Stooq archive to `daily_prices.parquet` as `stooq`/`unknown`, replacing earlier Stooq rows ([data model](data-models/market-data.md#stooq-history-ad-hoc)). Needs about 4 GiB of memory; no network access. | `--archive data/raw/stooq/d_us_txt.zip`, `--start 2007-01-01`, `--end 2015-12-31` |
+| [../scripts/backfill_stooq_history.py](../scripts/backfill_stooq_history.py) | Ad hoc: add pre-2016 history from a manually downloaded Stooq archive to `daily_prices.parquet` as `stooq`/`unknown`, replacing earlier Stooq rows ([data model](data-models/market-data.md#stooq-history-ad-hoc)). Needs about 4 GiB of memory; no network access. | `--archive data/raw/stooq/d_us_txt.zip`, `--start 2007-01-01`, `--end 2015-12-31`, `--benchmarks-only` |
 
 ### Local-discovery scripts (not scheduled on the home lab)
 

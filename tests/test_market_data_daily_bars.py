@@ -663,7 +663,9 @@ def test_price_universe_maps_primary_sec_tickers_to_alpaca_symbols() -> None:
         "tickers": ["BRK-B|BRK-A", "OTCX", None, "DUP", "DUP"],
         "exchanges": ["NYSE|NYSE", "OTC", None, "NYSE", "NASDAQ"],
     })
-    universe = build_alpaca_price_universe(companies, ciks=["0000000001", "0000000002", "0000000004", "0000000005"])
+    universe = build_alpaca_price_universe(
+        companies, ciks=["0000000001", "0000000002", "0000000004", "0000000005"], benchmark_tickers=("IVV",)
+    )
     assert universe.rows() == [
         ("BRK.B", "0000000001", "BRK-B", "STOCK"),
         ("IVV", None, None, "ETF"),

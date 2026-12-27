@@ -9,6 +9,8 @@ from typing import Any
 import polars as pl
 import pytest
 
+from stock_analysis.market_data.build_alpaca_price_universe import BENCHMARK_TICKERS
+
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
@@ -62,8 +64,8 @@ def test_market_refresh_fetches_sip_for_companies_with_fundamentals(
     with pytest.raises(FileNotFoundError, match="run with --alpaca"):
         refresh_watchlist._refresh_market_outputs(project_root=tmp_path, use_alpaca=False)
     result = refresh_watchlist._refresh_market_outputs(project_root=tmp_path, use_alpaca=True)
-    assert calls == {"tickers": ["BRK.B", "IVV"], "start_date": "2016-01-01"}
-    assert result == {"prices": {"universe_tickers": 2}, "models": {"root": str(tmp_path)}}
+    assert calls == {"tickers": sorted(["BRK.B", *BENCHMARK_TICKERS]), "start_date": "2016-01-01"}
+    assert result == {"prices": {"universe_tickers": 1 + len(BENCHMARK_TICKERS)}, "models": {"root": str(tmp_path)}}
 
 
 def test_stooq_backfill_replaces_stooq_rows_within_its_window(tmp_path: Path) -> None:
@@ -99,6 +101,37 @@ def test_stooq_backfill_replaces_stooq_rows_within_its_window(tmp_path: Path) ->
     ]
     assert prices.filter(pl.col("ticker") == "AAA", pl.col("source") == "stooq")["cik"].item() == "0000000001"
     assert summary["companies"] == 1
+
+
+def test_stooq_backfill_benchmarks_only_keeps_stooq_stock_history(tmp_path: Path) -> None:
+    import zipfile
+
+    modelled = tmp_path / "data/modelled"
+    for folder in ("companies", "basics", "market_data"):
+        (modelled / folder).mkdir(parents=True)
+    pl.DataFrame({"cik": ["0000000001"], "tickers": ["AAA"], "exchanges": ["NYSE"]}).write_parquet(
+        modelled / "companies/companies.parquet"
+    )
+    pl.DataFrame({"cik": ["0000000001"]}).write_parquet(modelled / "basics/bulk_company_basics.parquet")
+    pl.DataFrame({
+        "ticker": ["AAA", "IVV"], "trade_date": [date(2009, 1, 5), date(2009, 1, 5)],
+        "source": ["stooq", "stooq"], "adjustment": ["unknown", "unknown"], "close": [1.0, 2.0],
+    }).write_parquet(modelled / "market_data/daily_prices.parquet")
+    header = "<TICKER>,<PER>,<DATE>,<TIME>,<OPEN>,<HIGH>,<LOW>,<CLOSE>,<VOL>,<OPENINT>\n"
+    archive = tmp_path / "d_us_txt.zip"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr("data/daily/us/nyse stocks/1/aaa.us.txt", header + "AAA.US,D,20100104,000000,10,10,10,10,100,0\n")
+        zipped.writestr("data/daily/us/nyse etfs/1/ivv.us.txt", header + "IVV.US,D,20100104,000000,9,9,9,9,100,0\n")
+        zipped.writestr("data/daily/us/nyse etfs/1/vgk.us.txt", header + "VGK.US,D,20100104,000000,8,8,8,8,100,0\n")
+
+    backfill_stooq_history.backfill_stooq_history(archive, benchmarks_only=True, project_root=tmp_path)
+
+    prices = pl.read_parquet(modelled / "market_data/daily_prices.parquet").sort("ticker", "trade_date")
+    assert prices.select("ticker", "trade_date", "close").rows() == [
+        ("AAA", date(2009, 1, 5), 1.0),
+        ("IVV", date(2010, 1, 4), 9.0),
+        ("VGK", date(2010, 1, 4), 8.0),
+    ]
 
 
 def test_run_schedule_executes_ordered_steps_and_writes_status(

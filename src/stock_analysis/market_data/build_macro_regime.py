@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import polars as pl
 
-LAYER_A_INDICATOR = "layer_a_macro_regime"
-R2_CREDIT_INDICATOR = "r2_credit_stress"
-R3_RATE_INDICATOR = "r3_rate_direction"
-R5_LIQUIDITY_INDICATOR = "r5_liquidity"
+MACRO_REGIME_INDICATOR = "macro_regime"
+CREDIT_SPREAD_STRESS_INDICATOR = "credit_spread_stress"
+RATE_DIRECTION_10Y_INDICATOR = "rate_direction_10y"
+FED_LIQUIDITY_INDICATOR = "fed_net_liquidity_direction"
 
-VALID_LAYER_A_REGIMES: frozenset[str] = frozenset(
+VALID_MACRO_REGIMES: frozenset[str] = frozenset(
     {"goldilocks", "reflation", "tightening", "crisis"}
 )
 
@@ -422,23 +422,23 @@ def build_macro_regime(
 
     return df.with_columns(
         pl.when(pl.col("liquidity_expanding") == True)  # noqa: E712
-        .then(pl.lit("r5_expanding", dtype=pl.String))
+        .then(pl.lit("liquidity_expanding", dtype=pl.String))
         .when(pl.col("liquidity_expanding") == False)  # noqa: E712
-        .then(pl.lit("r5_contracting", dtype=pl.String))
+        .then(pl.lit("liquidity_contracting", dtype=pl.String))
         .otherwise(pl.lit(None, dtype=pl.String))
-        .alias(R5_LIQUIDITY_INDICATOR),
+        .alias(FED_LIQUIDITY_INDICATOR),
         pl.when(pl.col("rates_rising") == True)  # noqa: E712
-        .then(pl.lit("r3_rising", dtype=pl.String))
+        .then(pl.lit("rates_rising", dtype=pl.String))
         .when(pl.col("rates_rising") == False)  # noqa: E712
-        .then(pl.lit("r3_falling", dtype=pl.String))
+        .then(pl.lit("rates_falling", dtype=pl.String))
         .otherwise(pl.lit(None, dtype=pl.String))
-        .alias(R3_RATE_INDICATOR),
+        .alias(RATE_DIRECTION_10Y_INDICATOR),
         pl.when(pl.col("hy_oas_stress") == True)  # noqa: E712
-        .then(pl.lit("r2_stress", dtype=pl.String))
+        .then(pl.lit("credit_stressed", dtype=pl.String))
         .when(pl.col("hy_oas_stress") == False)  # noqa: E712
-        .then(pl.lit("r2_calm", dtype=pl.String))
+        .then(pl.lit("credit_calm", dtype=pl.String))
         .otherwise(pl.lit(None, dtype=pl.String))
-        .alias(R2_CREDIT_INDICATOR),
+        .alias(CREDIT_SPREAD_STRESS_INDICATOR),
         pl.when(~has_required_layer_a)
         .then(pl.lit(None, dtype=pl.String))
         .when(is_crisis)
@@ -464,7 +464,7 @@ def build_macro_regime(
         .when(liquidity_is_expanding)
         .then(pl.lit("goldilocks", dtype=pl.String))
         .otherwise(pl.lit("tightening", dtype=pl.String))
-        .alias(LAYER_A_INDICATOR),
+        .alias(MACRO_REGIME_INDICATOR),
     ).sort("observation_date")
 
 
@@ -480,14 +480,14 @@ def macro_regime_to_long_regimes(
         "hy_oas",
         "hy_oas_median_756d",
         "hy_oas_stress",
-        R2_CREDIT_INDICATOR,
+        CREDIT_SPREAD_STRESS_INDICATOR,
         "dgs10_change_126d",
         "rates_rising",
-        R3_RATE_INDICATOR,
+        RATE_DIRECTION_10Y_INDICATOR,
         "net_liquidity_change_126d_pct",
         "liquidity_expanding",
-        R5_LIQUIDITY_INDICATOR,
-        LAYER_A_INDICATOR,
+        FED_LIQUIDITY_INDICATOR,
+        MACRO_REGIME_INDICATOR,
     }
     missing = required - set(macro_df.columns)
     if missing:
@@ -515,13 +515,13 @@ def macro_regime_to_long_regimes(
             pl.lit(adjustment, dtype=pl.String).alias("adjustment"),
         )
 
-    layer_a_is_on = (
-        pl.when(pl.col(LAYER_A_INDICATOR).is_not_null())
-        .then(pl.col(LAYER_A_INDICATOR).is_in(["goldilocks", "reflation"]))
+    macro_is_on = (
+        pl.when(pl.col(MACRO_REGIME_INDICATOR).is_not_null())
+        .then(pl.col(MACRO_REGIME_INDICATOR).is_in(["goldilocks", "reflation"]))
         .otherwise(pl.lit(None, dtype=pl.Boolean))
     )
 
-    r2_value_expr = (
+    credit_value_expr = (
         pl.coalesce(
             pl.col("hy_oas") - pl.col("hy_oas_median_756d"),
             pl.col("baa10y") - pl.col("baa10y_median_756d"),
@@ -532,28 +532,28 @@ def macro_regime_to_long_regimes(
 
     frames = [
         _project(
-            R2_CREDIT_INDICATOR,
-            r2_value_expr,
+            CREDIT_SPREAD_STRESS_INDICATOR,
+            credit_value_expr,
             pl.col("hy_oas_stress"),
-            pl.col(R2_CREDIT_INDICATOR),
+            pl.col(CREDIT_SPREAD_STRESS_INDICATOR),
         ),
         _project(
-            R3_RATE_INDICATOR,
+            RATE_DIRECTION_10Y_INDICATOR,
             pl.col("dgs10_change_126d"),
             pl.col("rates_rising"),
-            pl.col(R3_RATE_INDICATOR),
+            pl.col(RATE_DIRECTION_10Y_INDICATOR),
         ),
         _project(
-            R5_LIQUIDITY_INDICATOR,
+            FED_LIQUIDITY_INDICATOR,
             pl.col("net_liquidity_change_126d_pct"),
             pl.col("liquidity_expanding"),
-            pl.col(R5_LIQUIDITY_INDICATOR),
+            pl.col(FED_LIQUIDITY_INDICATOR),
         ),
         _project(
-            LAYER_A_INDICATOR,
+            MACRO_REGIME_INDICATOR,
             pl.col("hy_oas"),
-            layer_a_is_on,
-            pl.col(LAYER_A_INDICATOR),
+            macro_is_on,
+            pl.col(MACRO_REGIME_INDICATOR),
         ),
     ]
 

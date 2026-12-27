@@ -98,7 +98,7 @@ _SIM_STATE_COLUMNS = [
     "fcf_yield",
     "fcf_yield_p80_3y",
 ]
-_SWING_EXTRA_COLUMNS = ["qualifies_enter", "r1_market_trend"]
+_SWING_EXTRA_COLUMNS = ["qualifies_enter", "benchmark_above_ma200"]
 _DECISION_COLUMNS = ["as_of_date", "cik", "ticker", "decision", "reason"]
 
 

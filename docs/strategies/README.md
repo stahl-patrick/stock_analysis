@@ -8,6 +8,7 @@ govern how new ideas get evaluated.
 |---|---|
 | [strategies.md](strategies.md) | Strategy index (active `S1`–`S13` + dismissed table). Individual strategy files (`s01-*.md`–`s13-*.md`) hold each strategy's thesis, KPIs and rules, notes, and simulation results. |
 | [metrics-kpis.md](metrics-kpis.md) | Per-metric specifications (computation, EDGAR source, reference), data constraints, methodology rules, benchmarks. |
+| [regime-strategy-switching.md](regime-strategy-switching.md) | Empirical study of dynamic regime-driven strategy switching (soft vs. hard switching, `qvm@v2` ↔ `quality@v2`, trend-indicator robustness). |
 | [principles.md](principles.md) | Standing principles carried forward from prior analysis. |
 
 ## Status legend

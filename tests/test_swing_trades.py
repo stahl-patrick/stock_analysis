@@ -66,7 +66,7 @@ def test_target_hit_2r_and_zero_slippage() -> None:
             "ticker": ["AAA"],
             "as_of_date": [dates[13]],
             "qualifies_enter": [True],
-            "r1_market_trend": ["r1_on"],
+            "benchmark_above_ma200": ["above_ma200"],
         }
     )
 
@@ -88,7 +88,7 @@ def test_target_hit_2r_and_zero_slippage() -> None:
     assert row["gross_return"] == pytest.approx(0.06)
     assert row["net_return"] == pytest.approx(0.06)
     assert row["r_multiple"] == pytest.approx(2.0)
-    assert row["r1_market_trend"] == "r1_on"
+    assert row["benchmark_above_ma200"] == "above_ma200"
 
     assert summary.height == 1
     s = summary.row(0, named=True)
@@ -128,7 +128,7 @@ def test_intraday_stop_loss_checked_before_target_on_same_bar() -> None:
     assert row["exit_price"] == pytest.approx(97.0)
     assert row["r_multiple"] == pytest.approx(-1.0)
     assert row["ticker"] is None
-    assert row["r1_market_trend"] is None
+    assert row["benchmark_above_ma200"] is None
 
 
 def test_gap_through_stop_fills_at_open_worse_than_stop() -> None:

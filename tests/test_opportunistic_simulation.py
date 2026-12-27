@@ -385,17 +385,17 @@ def test_dip_ladder_strategy_mode_prefers_opportunity_active_and_exits_on_veto()
 
 def test_combined_opportunistic_sleeve_runs_swing_in_bull_and_dip_in_crash() -> None:
     dates = _weekdays(date(2024, 1, 2), 55)
-    # Bull phase (sessions 0..29): IVV steady at 100.0, r1_on=True.
-    # Crash phase (sessions 30..44): IVV drops -15% to 85.0, r1_on=False.
-    # Recovery phase (sessions 45..54): IVV rebounds to 105.0, r1_on=True.
+    # Bull phase (sessions 0..29): IVV steady at 100.0, above_ma200=True.
+    # Crash phase (sessions 30..44): IVV drops -15% to 85.0, above_ma200=False.
+    # Recovery phase (sessions 45..54): IVV rebounds to 105.0, above_ma200=True.
     bench_closes = [100.0 if i < 30 else (85.0 if i < 45 else 105.0) for i in range(len(dates))]
     r1_flags = [i < 30 or i >= 45 for i in range(len(dates))]
     bench = pl.DataFrame(
-        {"trade_date": dates, "open": bench_closes, "close": bench_closes, "r1_on": r1_flags}
+        {"trade_date": dates, "open": bench_closes, "close": bench_closes, "above_ma200": r1_flags}
     )
 
-    # Stock A triggers swing entry on dates[14] (r1_on=True) -> buys on dates[15], hits target on dates[16].
-    # Stock B has qualifies_enter=True on dates[31] (r1_on=False) -> must NOT enter swing!
+    # Stock A triggers swing entry on dates[14] (above_ma200=True) -> buys on dates[15], hits target on dates[16].
+    # Stock B has qualifies_enter=True on dates[31] (above_ma200=False) -> must NOT enter swing!
     stock_prices = pl.concat(
         [
             _flat_stock_prices(
@@ -438,7 +438,7 @@ def test_combined_opportunistic_sleeve_runs_swing_in_bull_and_dip_in_crash() -> 
 
     assert summary["swing_trades"] == 1
     assert summary["dip_tranches"] >= 1
-    # Stock B signal during r1_on=False must not have been traded
+    # Stock B signal during above_ma200=False must not have been traded
     assert "0000000002" not in set(orders.get_column("instrument_id").to_list())
     # IVV dip position was bought during crash and held (never sold by swing stops)
     ivv_orders = orders.filter(pl.col("instrument_id") == "IVV")

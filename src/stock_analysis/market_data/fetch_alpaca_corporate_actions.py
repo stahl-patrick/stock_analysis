@@ -82,8 +82,11 @@ def _normalize(action_type: str, record: dict[str, Any]) -> dict[str, Any]:
     old_field, new_field = _SHARE_RATE_FIELDS.get(action_type, (None, None))
     new_rate = _rate(record, new_field)
     if action_type == "stock_dividend":
-        # Stock dividends report new shares per held share; express as 1 -> 1 + rate.
-        old_rate, new_rate = 1.0, 1.0 + float(record["rate"])
+        # Alpaca reports stock_dividend.rate as post-dividend shares per held share (e.g. 1.03
+        # for a 3% stock dividend); fall back to 1 + rate only if a fractional rate (< 1) is given.
+        raw_rate = float(record["rate"])
+        old_rate = 1.0
+        new_rate = raw_rate if raw_rate >= 1.0 else 1.0 + raw_rate
     else:
         old_rate = _rate(record, old_field)
     return {

@@ -6,11 +6,11 @@ import polars as pl
 import pytest
 
 from stock_analysis.market_data.build_macro_regime import (
-    LAYER_A_INDICATOR,
-    R2_CREDIT_INDICATOR,
-    R3_RATE_INDICATOR,
-    R5_LIQUIDITY_INDICATOR,
-    VALID_LAYER_A_REGIMES,
+    MACRO_REGIME_INDICATOR,
+    CREDIT_SPREAD_STRESS_INDICATOR,
+    RATE_DIRECTION_10Y_INDICATOR,
+    FED_LIQUIDITY_INDICATOR,
+    VALID_MACRO_REGIMES,
     build_macro_regime,
     extract_first_release_series,
     macro_regime_to_long_regimes,
@@ -234,15 +234,15 @@ def test_build_macro_regime_produces_all_four_layer_a_buckets() -> None:
 
     assert macro.height == n
     observed_regimes = set(
-        macro.filter(pl.col(LAYER_A_INDICATOR).is_not_null())[LAYER_A_INDICATOR].to_list()
+        macro.filter(pl.col(MACRO_REGIME_INDICATOR).is_not_null())[MACRO_REGIME_INDICATOR].to_list()
     )
-    assert observed_regimes == VALID_LAYER_A_REGIMES
+    assert observed_regimes == VALID_MACRO_REGIMES
 
     # Spot-check each phase well after transition lag
-    assert macro[LAYER_A_INDICATOR][780] == "goldilocks"
-    assert macro[LAYER_A_INDICATOR][950] == "reflation"
-    assert macro[LAYER_A_INDICATOR][1150] == "tightening"
-    assert macro[LAYER_A_INDICATOR][1350] == "crisis"
+    assert macro[MACRO_REGIME_INDICATOR][780] == "goldilocks"
+    assert macro[MACRO_REGIME_INDICATOR][950] == "reflation"
+    assert macro[MACRO_REGIME_INDICATOR][1150] == "tightening"
+    assert macro[MACRO_REGIME_INDICATOR][1350] == "crisis"
 
     # Verify Pillar 1 RRPONTSYD scaling (Billions -> Millions USD)
     assert macro["net_liquidity"][0] == pytest.approx(
@@ -271,7 +271,7 @@ def test_crisis_triggered_by_credit_stress_and_growth_crisis_below_hy_threshold(
     # and cfnai_ma3=-0.9 < -0.7 -> growth_crisis=True => crisis.
     assert macro["hy_oas_stress"][20] is True
     assert macro["growth_crisis"][20] is True
-    assert macro[LAYER_A_INDICATOR][20] == "crisis"
+    assert macro[MACRO_REGIME_INDICATOR][20] == "crisis"
 
 
 def test_soft_patch_fallback_depends_on_liquidity_expanding() -> None:
@@ -296,7 +296,7 @@ def test_soft_patch_fallback_depends_on_liquidity_expanding() -> None:
     )
     assert macro_expanding["growth_expanding"][15] is False
     assert macro_expanding["liquidity_expanding"][15] is True
-    assert macro_expanding[LAYER_A_INDICATOR][15] == "goldilocks"
+    assert macro_expanding[MACRO_REGIME_INDICATOR][15] == "goldilocks"
 
     # Without liquidity data (null) -> soft patch falls back to tightening
     macro_no_liq = build_macro_regime(
@@ -307,7 +307,7 @@ def test_soft_patch_fallback_depends_on_liquidity_expanding() -> None:
         liquidity_change_window=5,
     )
     assert macro_no_liq["liquidity_expanding"][15] is None
-    assert macro_no_liq[LAYER_A_INDICATOR][15] == "tightening"
+    assert macro_no_liq[MACRO_REGIME_INDICATOR][15] == "tightening"
 
 
 def test_credit_median_is_strictly_trailing_no_future_leakage() -> None:
@@ -348,8 +348,8 @@ def test_credit_median_is_strictly_trailing_no_future_leakage() -> None:
     for col in [
         "hy_oas_median_756d",
         "hy_oas_stress",
-        R2_CREDIT_INDICATOR,
-        LAYER_A_INDICATOR,
+        CREDIT_SPREAD_STRESS_INDICATOR,
+        MACRO_REGIME_INDICATOR,
     ]:
         assert extended_macro[col].to_list() == base_macro[col].to_list()
 
@@ -378,28 +378,28 @@ def test_warmup_nulls_and_missing_optional_series_are_preserved() -> None:
     # First 6 rows (0..5) must have null for 6-day shifts
     assert macro["net_liquidity_change_126d_pct"].slice(0, 6).null_count() == 6
     assert macro["liquidity_expanding"].slice(0, 6).null_count() == 6
-    assert macro[R5_LIQUIDITY_INDICATOR].slice(0, 6).null_count() == 6
+    assert macro[FED_LIQUIDITY_INDICATOR].slice(0, 6).null_count() == 6
     assert macro["dgs10_change_126d"].slice(0, 6).null_count() == 6
     assert macro["rates_rising"].slice(0, 6).null_count() == 6
-    assert macro[R3_RATE_INDICATOR].slice(0, 6).null_count() == 6
+    assert macro[RATE_DIRECTION_10Y_INDICATOR].slice(0, 6).null_count() == 6
 
     # First 9 rows (0..8) must have null for 10-day trailing credit median
     assert macro["hy_oas_median_756d"].slice(0, 9).null_count() == 9
     assert macro["hy_oas_stress"].slice(0, 9).null_count() == 9
-    assert macro[R2_CREDIT_INDICATOR].slice(0, 9).null_count() == 9
-    assert macro[LAYER_A_INDICATOR].slice(0, 9).null_count() == 9
+    assert macro[CREDIT_SPREAD_STRESS_INDICATOR].slice(0, 9).null_count() == 9
+    assert macro[MACRO_REGIME_INDICATOR].slice(0, 9).null_count() == 9
 
     # Row 9 onward has all required signals via INDPRO + T10YIE fallbacks
     assert macro["net_liquidity"][0] == pytest.approx(6_500_000.0)
     assert macro["growth_expanding"][9] is True
     assert macro["growth_crisis"][9] is False
     assert macro["inflation_rising_or_sticky"][9] is True
-    assert macro[LAYER_A_INDICATOR][9] == "reflation"
+    assert macro[MACRO_REGIME_INDICATOR][9] == "reflation"
 
     # Empty fred_series produces valid all-null columns without raising
     empty_macro = build_macro_regime(pl.Series("observation_date", dates), {})
     assert empty_macro.height == len(dates)
-    assert empty_macro[LAYER_A_INDICATOR].null_count() == len(dates)
+    assert empty_macro[MACRO_REGIME_INDICATOR].null_count() == len(dates)
     assert empty_macro["net_liquidity"].null_count() == len(dates)
 
 
@@ -451,10 +451,10 @@ def test_macro_regime_to_long_regimes_schema_and_uniqueness() -> None:
     assert long_df.height == 4 * len(dates)
     assert not long_df.select(["indicator", "observation_date"]).is_duplicated().any()
     assert set(long_df["indicator"].unique().to_list()) == {
-        R2_CREDIT_INDICATOR,
-        R3_RATE_INDICATOR,
-        R5_LIQUIDITY_INDICATOR,
-        LAYER_A_INDICATOR,
+        CREDIT_SPREAD_STRESS_INDICATOR,
+        RATE_DIRECTION_10Y_INDICATOR,
+        FED_LIQUIDITY_INDICATOR,
+        MACRO_REGIME_INDICATOR,
     }
     assert long_df["benchmark_ticker"].null_count() == long_df.height
     assert long_df["benchmark_close"].null_count() == long_df.height
@@ -462,7 +462,7 @@ def test_macro_regime_to_long_regimes_schema_and_uniqueness() -> None:
     assert long_df["source"].unique().to_list() == ["fred"]
     assert long_df["adjustment"].unique().to_list() == ["none"]
 
-    layer_a_rows = long_df.filter(pl.col("indicator") == LAYER_A_INDICATOR).sort(
+    layer_a_rows = long_df.filter(pl.col("indicator") == MACRO_REGIME_INDICATOR).sort(
         "observation_date"
     )
     # Warm-up null preserved in is_on
@@ -479,6 +479,6 @@ def test_macro_regime_to_long_regimes_schema_and_uniqueness() -> None:
     # Compatible with attach_rebalance_regimes from build_market_regimes.py
     rebalances = pl.DataFrame({"strategy_date": [dates[11], dates[19]]})
     attached = attach_rebalance_regimes(
-        rebalances, long_df, indicator=LAYER_A_INDICATOR
+        rebalances, long_df, indicator=MACRO_REGIME_INDICATOR
     )
-    assert attached[LAYER_A_INDICATOR].to_list() == ["goldilocks", "crisis"]
+    assert attached[MACRO_REGIME_INDICATOR].to_list() == ["goldilocks", "crisis"]

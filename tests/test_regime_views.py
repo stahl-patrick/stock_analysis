@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 from datetime import date
+from pathlib import Path
 
 import polars as pl
 import pytest
@@ -43,8 +45,8 @@ def _sample_daily() -> pl.DataFrame:
             "volatility_median_252d": [16.0, 16.0, 16.0, 16.0, 16.0],
             "volatility_source": ["vix_fred"] * 5,
             "is_high_vol": [False, False, False, False, False],
-            "r4_volatility": ["r4_low_vol"] * 5,
-            "layer_b_market_structure": [
+            "volatility_vs_1y_median": ["low_volatility"] * 5,
+            "market_structure_regime": [
                 "low_vol_bull",
                 "low_vol_bull",
                 "high_vol_bull",
@@ -54,14 +56,14 @@ def _sample_daily() -> pl.DataFrame:
             "net_liquidity": [6_100_000.0, 6_120_000.0, 6_150_000.0, 6_180_000.0, 6_200_000.0],
             "net_liquidity_change_126d_pct": [2.0, 2.1, 2.3, 2.4, 2.5],
             "liquidity_expanding": [True] * 5,
-            "r5_liquidity": ["r5_expanding"] * 5,
+            "fed_net_liquidity_direction": ["liquidity_expanding"] * 5,
             "dgs10": [3.95, 3.92, 3.98, 4.01, 4.02],
             "dgs10_change_126d": [-0.15, -0.18, -0.12, -0.10, -0.08],
             "dfii10": [1.72, 1.70, 1.74, 1.75, 1.76],
             "dfii10_change_126d": [-0.05, -0.06, -0.04, -0.03, -0.02],
             "t10y2y": [-0.35, -0.34, -0.32, -0.31, -0.30],
             "rates_rising": [False] * 5,
-            "r3_rate_direction": ["r3_falling"] * 5,
+            "rate_direction_10y": ["rates_falling"] * 5,
             "cpi_yoy": [3.1, 3.1, 3.1, 2.9, 2.9],
             "cpi_yoy_change_6m": [-0.4, -0.4, -0.4, -0.5, -0.5],
             "cpi_available_date": [
@@ -81,8 +83,8 @@ def _sample_daily() -> pl.DataFrame:
             "hy_oas": [3.4, 3.45, 3.5, 3.42, 3.38],
             "hy_oas_median_756d": [4.1] * 5,
             "hy_oas_stress": [False] * 5,
-            "r2_credit_stress": ["r2_calm"] * 5,
-            "layer_a_macro_regime": [
+            "credit_spread_stress": ["credit_calm"] * 5,
+            "macro_regime": [
                 "goldilocks",
                 "goldilocks",
                 "reflation",
@@ -116,10 +118,10 @@ def test_latest_regime_snapshot_extracts_latest_row_and_provenance() -> None:
     snap = latest_regime_snapshot(unsorted)
 
     assert snap["observation_date"] == date(2024, 1, 8)
-    assert snap["layer_a_macro_regime"] == "goldilocks"
-    assert snap["layer_b_market_structure"] == "low_vol_bull"
-    # Derived R1 from trend_is_bull when r1_market_trend column is absent
-    assert snap["r1_market_trend"] == "r1_on"
+    assert snap["macro_regime"] == "goldilocks"
+    assert snap["market_structure_regime"] == "low_vol_bull"
+    # Derived R1 from trend_is_bull when benchmark_above_ma200 column is absent
+    assert snap["benchmark_above_ma200"] == "above_ma200"
     assert snap["net_liquidity"] == pytest.approx(6_200_000.0)
     assert snap["net_liquidity_change_126d_pct"] == pytest.approx(2.5)
     assert snap["benchmark_vs_ma200_pct"] == pytest.approx((480.0 / 444.0 - 1.0) * 100.0)
@@ -132,8 +134,8 @@ def test_latest_regime_snapshot_extracts_latest_row_and_provenance() -> None:
 def test_latest_regime_snapshot_handles_empty_missing_and_nan() -> None:
     empty_snap = latest_regime_snapshot(pl.DataFrame())
     assert empty_snap["observation_date"] is None
-    assert empty_snap["layer_a_macro_regime"] is None
-    assert empty_snap["r1_market_trend"] is None
+    assert empty_snap["macro_regime"] is None
+    assert empty_snap["benchmark_above_ma200"] is None
 
     nan_df = pl.DataFrame(
         {
@@ -144,7 +146,7 @@ def test_latest_regime_snapshot_handles_empty_missing_and_nan() -> None:
     )
     snap = latest_regime_snapshot(nan_df)
     assert snap["dgs10"] is None
-    assert snap["r1_market_trend"] == "r1_off"
+    assert snap["benchmark_above_ma200"] == "below_ma200"
     assert snap["cpi_available_date"] is None
 
 
@@ -184,7 +186,7 @@ def test_build_overall_picture_combines_layers_and_dates() -> None:
 
 def test_regime_distribution_counts_filters_and_flags_thin_buckets() -> None:
     df = _sample_daily()
-    dist = regime_distribution(df, "layer_a_macro_regime", thin_threshold=3)
+    dist = regime_distribution(df, "macro_regime", thin_threshold=3)
     assert dist["regime"].to_list() == ["goldilocks", "reflation"]
     assert dist["sessions"].to_list() == [3, 2]
     assert dist["share_pct"].to_list() == [60.0, 40.0]
@@ -193,7 +195,7 @@ def test_regime_distribution_counts_filters_and_flags_thin_buckets() -> None:
     # Date filtering
     sub = regime_distribution(
         df,
-        "layer_a_macro_regime",
+        "macro_regime",
         start_date=date(2024, 1, 4),
         end_date=date(2024, 1, 5),
     )
@@ -203,7 +205,7 @@ def test_regime_distribution_counts_filters_and_flags_thin_buckets() -> None:
 
     # Missing column / empty input
     assert regime_distribution(df, "nonexistent").is_empty()
-    assert regime_distribution(pl.DataFrame(), "layer_a_macro_regime").is_empty()
+    assert regime_distribution(pl.DataFrame(), "macro_regime").is_empty()
 
 
 def test_regime_spans_collapses_consecutive_and_splits_on_null_or_change() -> None:
@@ -218,7 +220,7 @@ def test_regime_spans_collapses_consecutive_and_splits_on_null_or_change() -> No
                 date(2024, 1, 9),
                 date(2024, 1, 10),
             ],
-            "layer_a_macro_regime": [
+            "macro_regime": [
                 "goldilocks",
                 "goldilocks",
                 None,
@@ -230,7 +232,7 @@ def test_regime_spans_collapses_consecutive_and_splits_on_null_or_change() -> No
         }
     )
     # Shuffle rows to verify internal date sorting
-    spans = regime_spans(df.reverse(), "layer_a_macro_regime")
+    spans = regime_spans(df.reverse(), "macro_regime")
 
     assert spans.columns == ["regime", "start_date", "end_date", "sessions"]
     assert spans.to_dicts() == [
@@ -262,8 +264,183 @@ def test_regime_spans_collapses_consecutive_and_splits_on_null_or_change() -> No
 
     # All-null / missing column / empty DataFrame
     all_null = pl.DataFrame(
-        {"observation_date": [date(2024, 1, 2)], "layer_a_macro_regime": [None]}
-    ).cast({"layer_a_macro_regime": pl.String})
-    assert regime_spans(all_null, "layer_a_macro_regime").is_empty()
+        {"observation_date": [date(2024, 1, 2)], "macro_regime": [None]}
+    ).cast({"macro_regime": pl.String})
+    assert regime_spans(all_null, "macro_regime").is_empty()
     assert regime_spans(df, "missing_col").is_empty()
-    assert regime_spans(pl.DataFrame(), "layer_a_macro_regime").is_empty()
+    assert regime_spans(pl.DataFrame(), "macro_regime").is_empty()
+
+
+@pytest.mark.parametrize("missing_macro", [False, True])
+def test_market_regime_timelines_share_date_range(
+    monkeypatch: pytest.MonkeyPatch, missing_macro: bool,
+) -> None:
+    pytest.importorskip("streamlit")
+    import pyarrow.ipc as ipc
+    from streamlit.testing.v1 import AppTest
+
+    app_dir = Path(__file__).resolve().parents[1] / "app"
+    monkeypatch.syspath_prepend(str(app_dir))
+    import _data
+
+    daily = pl.DataFrame({
+        "observation_date": [date(2020, 1, 2), date(2024, 1, 2)],
+        "benchmark_close": [100.0, 200.0],
+        "macro_regime": [None, None] if missing_macro else ["goldilocks", "crisis"],
+        "market_structure_regime": ["low_vol_bull", "high_vol_bear"],
+    })
+    monkeypatch.setattr(_data, "load_table", lambda name: daily)
+    app = AppTest.from_file(str(app_dir / "pages" / "6_Market_regimes.py")).run()
+
+    assert not app.exception
+    assert len(app.radio) == 1
+    assert len(app.get("vega_lite_chart")) == 2
+    app.radio[0].set_value("Last 2Y").run()
+    assert not app.exception
+    charts = app.get("vega_lite_chart")
+    assert len(charts) == 2
+    for index, chart in enumerate(charts):
+        spec = json.loads(chart.proto.spec)
+        line = next(layer for layer in spec["layer"] if layer["mark"]["type"] == "line")
+        data_name = line.get("data", spec.get("data"))["name"]
+        dataset = next(d for d in chart.proto.datasets if d.name == data_name)
+        dates = ipc.open_stream(dataset.data.data).read_all().column("observation_date").to_pylist()
+        assert [value.date() for value in dates] == [date(2024, 1, 2)]
+        bands = [layer for layer in spec["layer"] if layer["mark"]["type"] == "rect"]
+        if index == 0 and missing_macro:
+            assert not bands
+        else:
+            band_dataset = next(d for d in chart.proto.datasets if d.name == bands[0]["data"]["name"])
+            labels = ipc.open_stream(band_dataset.data.data).read_all().column("Regime").to_pylist()
+            assert labels == [["Crisis / Credit Stress"], ["High-Vol Bear"]][index]
+
+    distributions = [frame.value for frame in app.dataframe if "Regime" in frame.value.columns]
+    assert distributions[-1]["Regime"].tolist() == ["High-Vol Bear"]
+    if missing_macro:
+        assert len(distributions) == 1
+        assert any("classifications are unavailable" in caption.value for caption in app.caption)
+    else:
+        assert distributions[0]["Regime"].tolist() == ["Crisis / Credit Stress"]
+
+
+def test_pillar_charts_and_timelines_share_date_range_and_guides(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("streamlit")
+    import pyarrow.ipc as ipc
+    from streamlit.testing.v1 import AppTest
+
+    app_dir = Path(__file__).resolve().parents[1] / "app"
+    monkeypatch.syspath_prepend(str(app_dir))
+    import _data
+
+    daily = pl.DataFrame({
+        "observation_date": [date(2020, 1, 2), date(2024, 1, 2)],
+        "benchmark_close": [100.0, 200.0],
+        "macro_regime": ["goldilocks", "crisis"],
+        "market_structure_regime": ["low_vol_bull", "high_vol_bear"],
+        "net_liquidity": [1_000_000.0, 2_000_000.0],
+        "net_liquidity_change_126d_pct": [1.0, -1.0],
+        "dgs10": [2.0, 4.0],
+        "cpi_yoy": [2.0, 3.0],
+        "cfnai_ma3": [0.1, -0.5],
+        "baa10y": [2.0, 3.0],
+        "baa10y_median_756d": [1.5, 2.5],
+        "volatility_value": [15.0, 25.0],
+        "volatility_median_252d": [14.0, 20.0],
+    })
+    monkeypatch.setattr(_data, "load_table", lambda name: daily)
+    app = AppTest.from_file(str(app_dir / "pages" / "6_Market_regimes.py")).run()
+
+    assert not app.exception
+    assert len(app.get("vega_lite_chart")) == 6
+    assert len([m for m in app.markdown if m.value.startswith("**How to read:**")]) == 4
+    assert len([m for m in app.markdown if m.value.startswith("**Interpretation boundaries:**")]) == 4
+    assert not app.tabs
+    legends = [m.value for m in app.markdown if 'aria-label="Chart legend"' in m.value]
+    assert len(legends) == 4
+    assert all(label in legends[0] for label in ("Net liquidity ($T)", "6-month change (%)"))
+    assert "10Y nominal" in legends[1] and "10Y real TIPS" not in legends[1]
+    assert "CPI YoY (%)" in legends[2] and "CFNAI (3m avg)" in legends[2]
+    assert all(label in legends[3] for label in (
+        "Baa credit spread", "Baa credit spread: 3-year median",
+        "Volatility", "Volatility: 1-year median",
+    ))
+    for chart in app.get("vega_lite_chart")[-2:]:
+        spec = json.loads(chart.proto.spec)
+        assert spec["layer"][0]["encoding"]["color"]["legend"]["title"] == "Regime Band"
+        assert spec["layer"][1]["encoding"]["strokeDash"]["legend"] is not None
+        assert spec["layer"][1]["encoding"]["strokeDash"]["scale"]["domain"] == ["IVV Close"]
+    elements = list(app.main)
+    section_3 = next(
+        index for index, element in enumerate(elements)
+        if element.type == "header" and element.value.startswith("3.")
+    )
+    assert sum(element.type == "vega_lite_chart" for element in elements[:section_3]) == 4
+    app.radio[0].set_value("Last 2Y").run()
+    assert not app.exception
+    for chart in app.get("vega_lite_chart"):
+        dated_datasets = 0
+        for dataset in chart.proto.datasets:
+            data = ipc.open_stream(dataset.data.data).read_all()
+            if "observation_date" in data.column_names:
+                dated_datasets += 1
+                assert {value.date() for value in data.column("observation_date").to_pylist()} == {
+                    date(2024, 1, 2)
+                }
+        assert dated_datasets
+
+
+def test_pillar_legends_match_available_fallback_series(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+
+    app_dir = Path(__file__).resolve().parents[1] / "app"
+    monkeypatch.syspath_prepend(str(app_dir))
+    import _data
+
+    daily = pl.DataFrame({
+        "observation_date": [date(2024, 1, 2)],
+        "benchmark_close": [100.0],
+        "net_liquidity": [1_000_000.0],
+        "indpro_yoy": [1.0],
+        "hy_oas": [4.0],
+        "vix_close": [18.0],
+    })
+    monkeypatch.setattr(_data, "load_table", lambda name: daily)
+    app = AppTest.from_file(str(app_dir / "pages" / "6_Market_regimes.py")).run()
+
+    assert not app.exception
+    legends = [m.value for m in app.markdown if 'aria-label="Chart legend"' in m.value]
+    assert len(legends) == 3
+    assert "Net liquidity ($T)" in legends[0] and "6-month change" not in legends[0]
+    assert "INDPRO YoY (%)" in legends[1] and "CPI YoY (%)" not in legends[1]
+    assert "HY OAS" in legends[2] and "VIX" in legends[2]
+    assert "median" not in legends[2] and "Baa" not in legends[2]
+
+
+def test_pillar_guides_work_with_previously_imported_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+    import stock_analysis.dashboard.regime_views as regime_views
+
+    app_dir = Path(__file__).resolve().parents[1] / "app"
+    monkeypatch.syspath_prepend(str(app_dir))
+    import _data
+
+    monkeypatch.setattr(_data, "load_table", lambda name: _sample_daily())
+    old_metadata = {
+        key: {name: value for name, value in meta.items() if name not in {"reading", "boundaries"}}
+        for key, meta in regime_views.PILLAR_EXPLANATIONS.items()
+    }
+    monkeypatch.setattr(regime_views, "PILLAR_EXPLANATIONS", old_metadata)
+
+    app = AppTest.from_file(str(app_dir / "pages" / "6_Market_regimes.py")).run()
+
+    assert not app.exception
+    assert len([m for m in app.markdown if m.value.startswith("**How to read:**")]) == 4
+    assert len([m for m in app.markdown if m.value.startswith("**Interpretation boundaries:**")]) == 4

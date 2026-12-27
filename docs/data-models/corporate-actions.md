@@ -7,8 +7,8 @@ tables derived from them with the raw daily bars of one price source. Written by
 `data/modelled/market_data/`.
 
 **Scope.** Total returns exist only for tickers with raw bars in the selected source
-(default `alpaca_sip`: the primary ticker of every company with fundamentals, plus `IVV`,
-from 2016). Delisting outcomes
+(default `alpaca_sip`: the primary ticker of every company with fundamentals, plus `IVV` and
+the regional index ETFs listed in [market-data.md](market-data.md), from 2016). Delisting outcomes
 are fetched market-wide, but a delisted security only gets a `delisting_return` when its own
 last close is in the price data. Running `scripts/backfill_delisted_prices.py --fetch`
 backfills missing `raw` SIP bars for dated delisted/renamed intervals in
@@ -37,7 +37,7 @@ rows. Alpaca's default `data_quality=complete` excludes unprocessed, incomplete 
 | `new_symbol`, `new_cusip` | Acquirer, spun-off, or renamed security. |
 | `ex_date`, `effective_date`, `record_date`, `payable_date`, `process_date` | As reported; which dates exist depends on the type. |
 | `cash_rate` | Cash per old share (dividend, merger cash, redemption). |
-| `old_rate`, `new_rate` | `old_rate` old shares become `new_rate` new or acquirer shares (splits, stock mergers, spin-offs). A stock dividend of `rate` is stored as `1 → 1 + rate`. |
+| `old_rate`, `new_rate` | `old_rate` old shares become `new_rate` new or acquirer shares (splits, stock mergers, spin-offs). Alpaca reports `stock_dividend.rate` as the post-dividend share multiplier (e.g. `1.03` for a 3% stock dividend), stored as `1 → rate` (falling back to `1 → 1 + rate` only if a fractional rate `< 1` is given). |
 | `special`, `foreign`, `sub_type`, `currency` | Dividend flags (`sub_type`: `interest`, `return_of_capital`) and payment currency. |
 | `source` | `alpaca`. |
 
@@ -62,7 +62,7 @@ total_return = (close × split_ratio + cash_dividend) / previous_close − 1
 |---|---|
 | `ticker`, `trade_date`, `source`, `close` | Raw bar. |
 | `previous_trade_date`, `previous_close` | Previous observed row; gaps are visible, not filled. |
-| `split_ratio` | Product of forward/reverse split and stock-dividend ratios on that date; 1.0 otherwise. |
+| `split_ratio` | Product of forward/reverse split and stock-dividend ratios on that date (deduplicating a `stock_dividend` that duplicates a `forward_split` with the same ratio on the same `ex_date`); 1.0 otherwise. |
 | `cash_dividend` | Sum of USD cash dividends and capital-gains distributions per pre-action share; 0.0 otherwise. Special and return-of-capital dividends are included. |
 | `unhandled_actions` | Action types the series cannot value on that date: spin-off, unit split, rights, reorganization, a non-USD or missing cash amount, or an invalid share ratio. |
 | `price_return`, `total_return` | Null on each ticker's first row and on any date with `unhandled_actions`. A missing value is never reported as a zero return. |

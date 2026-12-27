@@ -6,8 +6,8 @@ import polars as pl
 import pytest
 
 from stock_analysis.market_data.build_market_structure_regime import (
-    LAYER_B_INDICATOR,
-    R4_VOLATILITY_INDICATOR,
+    MARKET_STRUCTURE_INDICATOR,
+    VOLATILITY_VS_MEDIAN_INDICATOR,
     build_market_structure_regime,
     market_structure_to_long_regimes,
 )
@@ -25,8 +25,8 @@ EXPECTED_WIDE_COLUMNS = [
     "volatility_median_252d",
     "volatility_source",
     "is_high_vol",
-    "r4_volatility",
-    "layer_b_market_structure",
+    "volatility_vs_1y_median",
+    "market_structure_regime",
     "source",
     "adjustment",
 ]
@@ -97,14 +97,14 @@ def test_warmup_nulls_for_ma200_and_vol_median_vix_mode() -> None:
     # First 251 sessions (indices 0..250) have null 252d vol median, is_high_vol, r4, layer_b
     assert result["volatility_median_252d"].slice(0, 251).null_count() == 251
     assert result["is_high_vol"].slice(0, 251).null_count() == 251
-    assert result["r4_volatility"].slice(0, 251).null_count() == 251
-    assert result["layer_b_market_structure"].slice(0, 251).null_count() == 251
+    assert result["volatility_vs_1y_median"].slice(0, 251).null_count() == 251
+    assert result["market_structure_regime"].slice(0, 251).null_count() == 251
 
     # Session 251 (252nd session) has full warm-up for both axes
     assert result["volatility_median_252d"][251] is not None
     assert result["is_high_vol"][251] is not None
-    assert result["r4_volatility"][251] in {"r4_high_vol", "r4_low_vol"}
-    assert result["layer_b_market_structure"][251] in {
+    assert result["volatility_vs_1y_median"][251] in {"high_volatility", "low_volatility"}
+    assert result["market_structure_regime"][251] in {
         "low_vol_bull",
         "high_vol_bull",
         "low_vol_bear",
@@ -136,13 +136,13 @@ def test_all_four_layer_b_states_produced_with_vix() -> None:
 
     assert tail["trend_is_bull"].to_list() == [True, True, False, False]
     assert tail["is_high_vol"].to_list() == [False, True, False, True]
-    assert tail["r4_volatility"].to_list() == [
-        "r4_low_vol",
-        "r4_high_vol",
-        "r4_low_vol",
-        "r4_high_vol",
+    assert tail["volatility_vs_1y_median"].to_list() == [
+        "low_volatility",
+        "high_volatility",
+        "low_volatility",
+        "high_volatility",
     ]
-    assert tail["layer_b_market_structure"].to_list() == [
+    assert tail["market_structure_regime"].to_list() == [
         "low_vol_bull",
         "high_vol_bull",
         "low_vol_bear",
@@ -181,10 +181,10 @@ def test_realized_vol_only_mode_without_vix() -> None:
     # rolling_median(window=10) over realized_vol_21d first non-null at index 5 + 9 = 14.
     assert result["volatility_median_252d"].slice(0, 14).null_count() == 14
     assert result["volatility_median_252d"][14] is not None
-    assert result["r4_volatility"][14] == "r4_low_vol"
+    assert result["volatility_vs_1y_median"][14] == "low_volatility"
     # Final day has large realized vol spike and close=112 > ma200=100
-    assert result["r4_volatility"][-1] == "r4_high_vol"
-    assert result["layer_b_market_structure"][-1] == "high_vol_bull"
+    assert result["volatility_vs_1y_median"][-1] == "high_volatility"
+    assert result["market_structure_regime"][-1] == "high_vol_bull"
 
 
 def test_strictly_trailing_median_has_no_lookahead_bias() -> None:
@@ -214,11 +214,11 @@ def test_strictly_trailing_median_has_no_lookahead_bias() -> None:
         "volatility_median_252d"
     ].to_list()
     assert ext_prefix["is_high_vol"].to_list() == base_result["is_high_vol"].to_list()
-    assert ext_prefix["r4_volatility"].to_list() == base_result[
-        "r4_volatility"
+    assert ext_prefix["volatility_vs_1y_median"].to_list() == base_result[
+        "volatility_vs_1y_median"
     ].to_list()
-    assert ext_prefix["layer_b_market_structure"].to_list() == base_result[
-        "layer_b_market_structure"
+    assert ext_prefix["market_structure_regime"].to_list() == base_result[
+        "market_structure_regime"
     ].to_list()
 
 
@@ -278,7 +278,7 @@ def test_null_or_nonpositive_ma200_produces_null_trend_and_layer_b() -> None:
     )
 
     assert result["trend_is_bull"].to_list() == [None, None, None, True]
-    assert result["layer_b_market_structure"].to_list() == [
+    assert result["market_structure_regime"].to_list() == [
         None,
         None,
         None,
@@ -311,23 +311,23 @@ def test_market_structure_to_long_regimes_schema_values_and_uniqueness() -> None
         pl.struct("indicator", "observation_date").is_duplicated().any()
     ).item()
 
-    r4 = long_df.filter(pl.col("indicator") == R4_VOLATILITY_INDICATOR).sort(
+    r4 = long_df.filter(pl.col("indicator") == VOLATILITY_VS_MEDIAN_INDICATOR).sort(
         "observation_date"
     )
     assert r4["is_on"].to_list() == [None, None, False, False, True, False, True]
     assert r4["regime"].to_list() == [
         None,
         None,
-        "r4_low_vol",
-        "r4_low_vol",
-        "r4_high_vol",
-        "r4_low_vol",
-        "r4_high_vol",
+        "low_volatility",
+        "low_volatility",
+        "high_volatility",
+        "low_volatility",
+        "high_volatility",
     ]
     assert r4["indicator_value"][3] == pytest.approx(15.0 / 20.0 - 1.0)
     assert r4["indicator_value"][4] == pytest.approx(30.0 / 20.0 - 1.0)
 
-    layer_b = long_df.filter(pl.col("indicator") == LAYER_B_INDICATOR).sort(
+    layer_b = long_df.filter(pl.col("indicator") == MARKET_STRUCTURE_INDICATOR).sort(
         "observation_date"
     )
     # Warm-up indices 0, 1 have null is_on and null regime (even though trend_is_bull is False)

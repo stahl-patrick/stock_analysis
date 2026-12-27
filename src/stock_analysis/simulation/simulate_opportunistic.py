@@ -439,7 +439,7 @@ def simulate_combined_opportunistic_sleeve(
     top_n_per_tranche: int = 3,
     policy_name: str = "combined_opportunistic",
 ) -> dict[str, Any]:
-    """Simulate swing (active when r1_on) and dip-ladder (active on IVV drawdowns) sharing one cash pool."""
+    """Simulate swing (active when benchmark is above MA200) and dip-ladder (active on IVV drawdowns) sharing one cash pool."""
     if dip_target_mode not in ("ivv", "strategy"):
         raise ValueError(f"Unsupported dip_target_mode: {dip_target_mode!r}")
     if dip_target_mode == "strategy" and dip_strategy_state is None:
@@ -456,7 +456,7 @@ def simulate_combined_opportunistic_sleeve(
 
     contribution_dates = _first_session_per_month(sessions)
     bench_by_date = {row["trade_date"]: row for row in in_range_bench.iter_rows(named=True)}
-    r1_by_date = _resolve_r1_by_date(
+    above_ma200_by_date = _resolve_above_ma200_by_date(
         bench=bench,
         market_regimes=market_regimes,
         swing_strategy_state=swing_strategy_state,
@@ -642,7 +642,7 @@ def simulate_combined_opportunistic_sleeve(
             session=session,
         )
 
-        if r1_by_date.get(session, False):
+        if above_ma200_by_date.get(session, False):
             pending_swing_entries = _queue_swing_signals(
                 day_state=swing_state_by_date.get(session),
                 day_prices=day_stock_prices,
@@ -716,7 +716,7 @@ def _prepare_benchmark(benchmark_prices: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def _resolve_r1_by_date(
+def _resolve_above_ma200_by_date(
     *,
     bench: pl.DataFrame,
     market_regimes: pl.DataFrame | None,
@@ -729,37 +729,42 @@ def _resolve_r1_by_date(
         )
         if date_col is None:
             raise ValueError("market_regimes must contain observation_date, trade_date, or as_of_date")
-        if "is_on" in market_regimes.columns:
-            flag_expr = pl.col("is_on").fill_null(False)
-        elif "r1_on" in market_regimes.columns:
-            flag_expr = pl.col("r1_on").fill_null(False)
-        elif "regime" in market_regimes.columns:
-            flag_expr = (pl.col("regime") == "r1_on").fill_null(False)
-        else:
-            raise ValueError("market_regimes must contain is_on, r1_on, or regime")
-        frame = market_regimes.select(
-            pl.col(date_col).cast(pl.Date).alias("d"), flag_expr.alias("r1_on")
+        filtered = (
+            market_regimes.filter(pl.col("indicator") == "benchmark_above_ma200")
+            if "indicator" in market_regimes.columns
+            else market_regimes
         )
-        return {row["d"]: bool(row["r1_on"]) for row in frame.iter_rows(named=True)}
+        if "is_on" in filtered.columns:
+            flag_expr = pl.col("is_on").fill_null(False)
+        elif "above_ma200" in filtered.columns:
+            flag_expr = pl.col("above_ma200").fill_null(False)
+        elif "regime" in filtered.columns:
+            flag_expr = (pl.col("regime") == "above_ma200").fill_null(False)
+        else:
+            raise ValueError("market_regimes must contain is_on, above_ma200, or regime")
+        frame = filtered.select(
+            pl.col(date_col).cast(pl.Date).alias("d"), flag_expr.alias("above_ma200")
+        )
+        return {row["d"]: bool(row["above_ma200"]) for row in frame.iter_rows(named=True)}
 
-    if "r1_on" in bench.columns:
+    if "above_ma200" in bench.columns:
         return {
-            row["trade_date"]: bool(row["r1_on"])
-            for row in bench.select("trade_date", pl.col("r1_on").fill_null(False)).iter_rows(named=True)
+            row["trade_date"]: bool(row["above_ma200"])
+            for row in bench.select("trade_date", pl.col("above_ma200").fill_null(False)).iter_rows(named=True)
         }
 
-    if "r1_on" in swing_strategy_state.columns and not swing_strategy_state.is_empty():
+    if "above_ma200" in swing_strategy_state.columns and not swing_strategy_state.is_empty():
         grouped = swing_strategy_state.group_by(pl.col("as_of_date").cast(pl.Date).alias("d")).agg(
-            pl.col("r1_on").fill_null(False).any().alias("r1_on")
+            pl.col("above_ma200").fill_null(False).any().alias("above_ma200")
         )
-        return {row["d"]: bool(row["r1_on"]) for row in grouped.iter_rows(named=True)}
+        return {row["d"]: bool(row["above_ma200"]) for row in grouped.iter_rows(named=True)}
 
     ma200 = pl.col("close").cast(pl.Float64).rolling_mean(window_size=200, min_samples=20)
     derived = bench.select(
         "trade_date",
-        (pl.col("close").cast(pl.Float64) > ma200).fill_null(False).alias("r1_on"),
+        (pl.col("close").cast(pl.Float64) > ma200).fill_null(False).alias("above_ma200"),
     )
-    return {row["trade_date"]: bool(row["r1_on"]) for row in derived.iter_rows(named=True)}
+    return {row["trade_date"]: bool(row["above_ma200"]) for row in derived.iter_rows(named=True)}
 
 
 def _index_prices_by_date(

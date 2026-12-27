@@ -72,9 +72,27 @@ def build_total_return_series(prices: pl.DataFrame, corporate_actions: pl.DataFr
         | (is_cash & (~usd | pl.col("cash_rate").is_null()))
         | (is_share & ~((pl.col("old_rate") > 0) & (pl.col("new_rate") > 0)))
     )
+    # Alpaca sometimes emits both a forward_split and a stock_dividend with the same ratio
+    # on the same ex_date (e.g. a 50% stock dividend / 3-for-2 split); count it once.
+    actions = actions.with_columns(
+        pl.when(is_share & ~unhandled)
+        .then((pl.col("new_rate") / pl.col("old_rate")).round(4))
+        .alias("_share_ratio_key")
+    ).with_columns(
+        (
+            (pl.col("action_type") == "stock_dividend")
+            & pl.col("_share_ratio_key").is_not_null()
+            & (pl.col("action_type") == "forward_split")
+            .any()
+            .over(["ticker", "trade_date", "_share_ratio_key"])
+        ).alias("_duplicate_stock_dividend")
+    )
     daily_actions = actions.group_by("ticker", "trade_date").agg(
         pl.col("cash_rate").filter(is_cash & ~unhandled).sum().alias("cash_dividend"),
-        (pl.col("new_rate") / pl.col("old_rate")).filter(is_share & ~unhandled).product().alias("split_ratio"),
+        (pl.col("new_rate") / pl.col("old_rate"))
+        .filter(is_share & ~unhandled & ~pl.col("_duplicate_stock_dividend"))
+        .product()
+        .alias("split_ratio"),
         pl.col("action_type").filter(unhandled).unique().sort().alias("unhandled_actions"),
     )
 

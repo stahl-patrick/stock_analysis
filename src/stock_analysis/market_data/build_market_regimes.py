@@ -2,6 +2,11 @@ from __future__ import annotations
 
 import polars as pl
 
+from stock_analysis.market_data.build_global_breadth_regime import (
+    GLOBAL_BREADTH_TICKERS,
+    build_global_breadth_regime,
+    global_breadth_to_long_regimes,
+)
 from stock_analysis.market_data.build_macro_regime import (
     build_macro_regime,
     macro_regime_to_long_regimes,
@@ -12,7 +17,7 @@ from stock_analysis.market_data.build_market_structure_regime import (
 )
 from stock_analysis.market_data.select_daily_price_series import select_daily_price_series
 
-R1_INDICATOR = "r1_market_trend"
+BENCHMARK_MA200_INDICATOR = "benchmark_above_ma200"
 
 _LONG_REGIME_COLUMNS = (
     "observation_date",
@@ -35,7 +40,7 @@ def build_market_regimes(
     source: str = "alpaca_sip",
     adjustment: str = "all",
 ) -> pl.DataFrame:
-    """Build daily R1 market-trend regime rows (`benchmark close > MA200`)."""
+    """Build daily benchmark-vs-MA200 regime rows (`benchmark close > MA200`)."""
     if "close" not in daily_prices.columns:
         raise ValueError("daily_prices is missing required columns: ['close']")
 
@@ -56,7 +61,7 @@ def build_market_regimes(
 
     prepared = benchmark.select(
         pl.col("trade_date").cast(pl.Date).alias("observation_date"),
-        pl.lit(R1_INDICATOR, dtype=pl.String).alias("indicator"),
+        pl.lit(BENCHMARK_MA200_INDICATOR, dtype=pl.String).alias("indicator"),
         pl.col("ticker").cast(pl.String).alias("benchmark_ticker"),
         pl.col("close").cast(pl.Float64).alias("benchmark_close"),
         ma200_expr.alias("benchmark_ma200"),
@@ -83,9 +88,9 @@ def build_market_regimes(
         )
         .with_columns(
             pl.when(pl.col("is_on") == True)  # noqa: E712
-            .then(pl.lit("r1_on", dtype=pl.String))
+            .then(pl.lit("above_ma200", dtype=pl.String))
             .when(pl.col("is_on") == False)  # noqa: E712
-            .then(pl.lit("r1_off", dtype=pl.String))
+            .then(pl.lit("below_ma200", dtype=pl.String))
             .otherwise(pl.lit(None, dtype=pl.String))
             .alias("regime")
         )
@@ -110,7 +115,7 @@ def attach_rebalance_regimes(
     regimes: pl.DataFrame,
     *,
     date_column: str = "strategy_date",
-    indicator: str = R1_INDICATOR,
+    indicator: str = BENCHMARK_MA200_INDICATOR,
 ) -> pl.DataFrame:
     """Attach the latest regime observation strictly before `date_column`."""
     if date_column not in frame.columns:
@@ -190,30 +195,46 @@ def build_all_market_regimes(
     source: str = "alpaca_sip",
     adjustment: str = "all",
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """Build unified R1, Layer B, and optional Layer A regimes in long and wide formats."""
-    r1 = build_market_regimes(
+    """Build unified benchmark-vs-MA200, market-structure, optional global breadth and macro regimes.
+
+    Global breadth is built when `daily_prices` holds every `GLOBAL_BREADTH_TICKERS` series
+    for the selected source and adjustment.
+    """
+    ma200_regime = build_market_regimes(
         daily_prices,
         benchmark_ticker=benchmark_ticker,
         source=source,
         adjustment=adjustment,
     )
     vix_series = fred_series.get("VIXCLS") if fred_series else None
-    layer_b = build_market_structure_regime(
+    market_structure = build_market_structure_regime(
         daily_prices,
         vix_series=vix_series,
         benchmark_ticker=benchmark_ticker,
         source=source,
         adjustment=adjustment,
     )
-    layer_a = (
-        build_macro_regime(r1["observation_date"], fred_series)
+    macro = (
+        build_macro_regime(ma200_regime["observation_date"], fred_series)
         if fred_series
         else None
     )
+    priced = set(
+        daily_prices.filter((pl.col("source") == source) & (pl.col("adjustment") == adjustment))[
+            "ticker"
+        ].unique().to_list()
+    )
+    breadth = (
+        build_global_breadth_regime(daily_prices, source=source, adjustment=adjustment)
+        if set(GLOBAL_BREADTH_TICKERS) <= priced
+        else None
+    )
 
-    long_parts = [r1, market_structure_to_long_regimes(layer_b)]
-    if layer_a is not None:
-        long_parts.append(macro_regime_to_long_regimes(layer_a))
+    long_parts = [ma200_regime, market_structure_to_long_regimes(market_structure)]
+    if breadth is not None:
+        long_parts.append(global_breadth_to_long_regimes(breadth))
+    if macro is not None:
+        long_parts.append(macro_regime_to_long_regimes(macro))
 
     long_regimes = (
         pl.concat(long_parts, how="vertical")
@@ -221,14 +242,16 @@ def build_all_market_regimes(
         .sort(["indicator", "observation_date"])
     )
 
-    r1_wide = r1.select(
+    ma200_wide = ma200_regime.select(
         pl.col("observation_date"),
-        pl.col("regime").alias(R1_INDICATOR),
-        pl.col("indicator_value").alias("r1_indicator_value"),
+        pl.col("regime").alias(BENCHMARK_MA200_INDICATOR),
+        pl.col("indicator_value").alias("benchmark_ma200_spread"),
     )
-    daily_wide = r1_wide.join(layer_b, on="observation_date", how="left")
-    if layer_a is not None:
-        daily_wide = daily_wide.join(layer_a, on="observation_date", how="left")
+    daily_wide = ma200_wide.join(market_structure, on="observation_date", how="left")
+    if breadth is not None:
+        daily_wide = daily_wide.join(breadth, on="observation_date", how="left")
+    if macro is not None:
+        daily_wide = daily_wide.join(macro, on="observation_date", how="left")
     daily_wide = daily_wide.sort("observation_date")
 
     return long_regimes, daily_wide

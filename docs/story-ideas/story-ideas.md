@@ -9,7 +9,7 @@ provenance explicit, and state survivorship/point-in-time caveats alongside the 
 For each story, aim to answer:
 - **Core question / thesis:** What specific claim or company archetype are we testing?
 - **Data & metrics:** Which tables and columns back the analysis?
-- **Comparisons:** Benchmark (`IVV`), sector peers, and regime splits (e.g. R1 `IVV > MA200`,
+- **Comparisons:** Benchmark (`IVV`), sector peers, and regime splits (e.g. `benchmark_above_ma200`,
   rising vs. falling rates).
 - **Failure modes & caveats:** What could make the pattern misleading (debt-funded buybacks,
   SBC dilution, survivorship bias, thin sample sizes)?
@@ -61,14 +61,20 @@ For each story, aim to answer:
 
 ## 4. Quality vs. valuation convergence: when does "great company" become a great stock?
 
-- **Status:** Idea (linked to [TODO-9](roadmap/todos.md#todo-9--thesis-to-price-alignment-and-valuation-convergence))
+- **Status:** Idea (linked to [TODO-9](../roadmap/todos.md#todo-9--thesis-to-price-alignment-and-valuation-convergence))
 - **Core question:** For high-quality companies trading at cheap vs. expensive within-sector
   multiples, how much of 1–3 year return comes from fundamental per-share growth vs. valuation
   multiple expansion or compression?
 
 ## 5. Activist campaign playbooks: what actually changes in the numbers?
 
-- **Status:** Idea (linked to [activist-campaigns.md](data-models/activist-campaigns.md))
+- **Status:** Idea (linked to [activist-campaigns.md](../data-models/activist-campaigns.md))
 - **Core question:** Across contested proxy and 13D campaigns, which operational metrics
   (margins, capex, buybacks, leverage) actually move in the 4–12 quarters after T0, and how
   do targets perform vs. sector peers rather than just `IVV`?
+
+## 6. Blog Series: Market-regime indicators — soft-switching, MA variants, global/sector indexes, and composite/asymmetric T-bill rules
+
+- **Status:** 4-part series data complete (`2008–2026`, 23 ETFs + global contagion + 0–4 Composite & asymmetric Exit/Re-Entry tests) ([market-regime-indicators-and-lead-lag.md](market-regime-indicators-and-lead-lag.md))
+- **Core question:** Using a transparent public-ETF analog (`IVV` DCA: hoard cash in downtrends, deploy on recovery), why does soft-switching work while hard-switching fails; do `EMA`, `LogMA`, crossovers, or shorter windows beat `SMA_200`; do the same assumptions hold across Nasdaq-100 (`QQQ`), small caps (`IWM`), all 9 US sectors, EMEA, APAC, and BRICS; and can a 0–4 Composite Health Score + asymmetric Exit/Re-Entry rules make T-bill switching viable?
+

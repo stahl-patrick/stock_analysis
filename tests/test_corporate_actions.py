@@ -45,7 +45,7 @@ _PAYLOAD = {
             "payable_date": "2024-01-20",
         }],
         "stock_dividends": [{
-            "id": "s1", "symbol": "AAA", "cusip": "C1", "rate": 0.1,
+            "id": "s1", "symbol": "AAA", "cusip": "C1", "rate": 1.03,
             "process_date": "2024-02-01", "ex_date": "2024-02-01",
         }],
         "stock_and_cash_mergers": [{
@@ -65,7 +65,7 @@ def test_normalize_maps_each_action_type_to_one_schema() -> None:
     # Responses group records under plural keys; types are stored under the request names.
     assert sorted(actions["action_type"]) == ["cash_dividend", "stock_and_cash_merger", "stock_dividend"]
     assert rows["d1"]["cash_rate"] == 0.5 and rows["d1"]["ex_date"] == date(2024, 1, 6)
-    assert (rows["s1"]["old_rate"], rows["s1"]["new_rate"]) == (1.0, 1.1)
+    assert (rows["s1"]["old_rate"], rows["s1"]["new_rate"]) == (1.0, 1.03)
     merger = rows["m1"]
     assert (merger["symbol"], merger["new_symbol"], merger["cash_rate"]) == ("BBB", "CCC", 4.0)
     assert (merger["old_rate"], merger["new_rate"]) == (1.0, 0.5)
@@ -174,3 +174,32 @@ def test_listing_history_values_delistings_and_flags_unexplained_gaps() -> None:
     assert rows["ELECT"]["consideration_ambiguous"] is True
     assert rows["ELECT"]["status"] == "delisted" and rows["ELECT"]["delisting_value"] is None
     assert rows["CASH"]["consideration_ambiguous"] is False
+
+
+def test_stock_dividend_normalization_handles_multiplier_and_fractional_rates() -> None:
+    payload = {
+        "corporate_actions": {
+            "stock_dividends": [
+                {"id": "mult", "symbol": "SCCO", "rate": 1.0104, "ex_date": "2024-05-07"},
+                {"id": "frac", "symbol": "FRAC", "rate": 0.05, "ex_date": "2024-05-07"},
+            ],
+        },
+    }
+    rows = {row["action_id"]: row for row in normalize_alpaca_corporate_actions(payload).to_dicts()}
+    assert (rows["mult"]["old_rate"], rows["mult"]["new_rate"]) == (1.0, pytest.approx(1.0104))
+    assert (rows["frac"]["old_rate"], rows["frac"]["new_rate"]) == (1.0, pytest.approx(1.05))
+
+
+def test_total_return_deduplicates_matching_forward_split_and_stock_dividend() -> None:
+    prices = _raw([
+        ("DIT", date(2026, 3, 20), 120.0),
+        ("DIT", date(2026, 3, 23), 80.0),  # 3-for-2 / 50% stock dividend reported as both
+    ])
+    actions = _actions([
+        {"action_id": "fs", "action_type": "forward_split", "symbol": "DIT", "ex_date": date(2026, 3, 23), "old_rate": 2.0, "new_rate": 3.0},
+        {"action_id": "sd", "action_type": "stock_dividend", "symbol": "DIT", "ex_date": date(2026, 3, 23), "old_rate": 1.0, "new_rate": 1.5},
+    ])
+    result = build_total_return_series(prices, actions).filter(pl.col("trade_date") == date(2026, 3, 23)).to_dicts()[0]
+    assert result["split_ratio"] == pytest.approx(1.5)
+    assert result["price_return"] == pytest.approx(0.0)
+

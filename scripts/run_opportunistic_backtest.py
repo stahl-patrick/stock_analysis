@@ -160,7 +160,7 @@ def run_opportunistic_backtest(
                 "qualifies_enter",
                 "opportunity_active",
                 "exit_veto",
-                "r1_market_trend",
+                "benchmark_above_ma200",
             )
             if c in state.columns
         ]

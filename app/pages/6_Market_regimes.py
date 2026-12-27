@@ -102,6 +102,71 @@ def _badge_html(label: str, color: str) -> str:
     )
 
 
+def _pillar_legend(frame: pl.DataFrame, pillar: str) -> str:
+    def available(column: str, *, with_column: str | None = None) -> bool:
+        if column not in frame.columns:
+            return False
+        data = frame if with_column is None else frame.filter(pl.col(with_column).is_not_null())
+        return data[column].is_not_null().any()
+
+    items: list[tuple[str, str, str]] = []
+    if pillar == "liquidity":
+        items.append(("Net liquidity ($T)", "#1f77b4", "solid"))
+        if available("net_liquidity_change_126d_pct", with_column="net_liquidity"):
+            items.extend([
+                ("6-month change (%)", "#2ca02c", "area"),
+                ("Zero change", "#888888", "dashed"),
+            ])
+    elif pillar == "rates":
+        for column, label, color in (
+            ("dgs10", "10Y nominal", "#1f77b4"),
+            ("dfii10", "10Y real TIPS", "#d62728"),
+            ("t10y2y", "10Y–2Y curve", "#2ca02c"),
+        ):
+            if available(column):
+                items.append((label, color, "solid"))
+        items.append(("Zero", "#888888", "dashed"))
+    elif pillar == "economy":
+        if available("cpi_yoy"):
+            items.append(("CPI YoY (%)", "#e45756", "solid"))
+        growth = "CFNAI (3m avg)" if available("cfnai_ma3") else (
+            "INDPRO YoY (%)" if available("indpro_yoy") else None
+        )
+        if growth:
+            items.extend([(growth, "#1f77b4", "solid"), ("Zero", "#888888", "dashed")])
+    elif pillar == "credit":
+        spread = "baa10y" if available("baa10y") else ("hy_oas" if available("hy_oas") else None)
+        if spread:
+            label = "Baa credit spread" if spread == "baa10y" else "HY OAS"
+            items.append((label, "#d62728", "solid"))
+            if available(f"{spread}_median_756d", with_column=spread):
+                items.append((f"{label}: 3-year median", "#d62728", "dashed"))
+        volatility = "vix_close" if available("vix_close") else (
+            "volatility_value" if available("volatility_value") else None
+        )
+        if volatility:
+            label = "VIX" if volatility == "vix_close" else "Volatility"
+            items.append((label, "#7570b3", "solid"))
+            if available("volatility_median_252d", with_column=volatility):
+                items.append((f"{label}: 1-year median", "#7570b3", "dashed"))
+
+    entries = []
+    for label, color, style in items:
+        line = f"border-top: 3px {'dashed' if style == 'dashed' else 'solid'} {color};"
+        if style == "area":
+            line = f"border-top: 6px solid {color}; opacity: 0.35;"
+        entries.append(
+            '<span style="display:inline-flex;align-items:center;gap:0.35rem;white-space:nowrap;">'
+            f'<span aria-hidden="true" style="display:inline-block;width:1.5rem;{line}"></span>'
+            f'{escape(label)}</span>'
+        )
+    return (
+        '<div role="group" aria-label="Chart legend" '
+        'style="display:flex;flex-wrap:wrap;gap:0.35rem 1rem;font-size:0.8rem;'
+        f'margin:0.25rem 0 0.5rem;">{"".join(entries)}</div>'
+    )
+
+
 def _date_window(frame: pl.DataFrame, preset: str) -> tuple[date | None, date | None]:
     max_date = frame["observation_date"].max()
     if not isinstance(max_date, date):
@@ -180,6 +245,8 @@ def _regime_timeline_chart(
         variable_name="Series",
         value_name="Price",
     ).filter(pl.col("Price").is_not_null())
+    plotted_series = set(melted["Series"].to_list())
+    series_order = [series for series in value_vars if series in plotted_series]
 
     lines = (
         alt.Chart(melted.to_pandas())
@@ -189,7 +256,10 @@ def _regime_timeline_chart(
             y=alt.Y("Price:Q", title="IVV Price ($)", scale=alt.Scale(zero=False)),
             strokeDash=alt.StrokeDash(
                 "Series:N",
-                scale=alt.Scale(domain=["IVV Close", "MA200"], range=[[1, 0], [5, 3]]),
+                scale=alt.Scale(
+                    domain=series_order,
+                    range=[[1, 0] if series == "IVV Close" else [5, 3] for series in series_order],
+                ),
                 legend=alt.Legend(orient="top", title=None),
             ),
             color=alt.value("#1f2937"),
@@ -282,7 +352,7 @@ def _rates_chart(frame: pl.DataFrame) -> alt.Chart | None:
                     domain=list(series_map.values()),
                     range=["#1f77b4", "#d62728", "#2ca02c"],
                 ),
-                legend=alt.Legend(orient="top", title=None),
+                legend=None,
             ),
             tooltip=[
                 alt.Tooltip("observation_date:T", title="Date"),
@@ -433,7 +503,7 @@ with col_a:
             f"### {_tip('Layer A: Slow Macro & Liquidity', 'layer_a')}",
             unsafe_allow_html=True,
         )
-        layer_a_key = snapshot.get("layer_a_macro_regime")
+        layer_a_key = snapshot.get("macro_regime")
         a_meta = LAYER_A_DESCRIPTIONS.get(layer_a_key) if isinstance(layer_a_key, str) else None
         if a_meta:
             st.markdown(_badge_html(a_meta["title"], a_meta["color"]), unsafe_allow_html=True)
@@ -450,7 +520,7 @@ with col_b:
             f"### {_tip('Layer B: Fast Market Structure (Trend × Volatility)', 'layer_b', align_right=True)}",
             unsafe_allow_html=True,
         )
-        layer_b_key = snapshot.get("layer_b_market_structure")
+        layer_b_key = snapshot.get("market_structure_regime")
         b_meta = LAYER_B_DESCRIPTIONS.get(layer_b_key) if isinstance(layer_b_key, str) else None
         if b_meta:
             st.markdown(_badge_html(b_meta["title"], b_meta["color"]), unsafe_allow_html=True)
@@ -497,36 +567,49 @@ st.markdown(
     "The four pillars below track which part of that equation is currently being pushed or pulled."
 )
 
+pillar_guides = {
+    "liquidity": (
+        "The blue line is the liquidity level; the green area is its 6-month percentage "
+        "change on a separate axis.",
+        "The model calls a 6-month change above 0% expanding and a change at or below 0% "
+        "contracting. There is no universal cutoff for the dollar level.",
+    ),
+    "rates": (
+        "Compare nominal and real 10-year yields with the 10Y–2Y yield curve. "
+        "Rising yields can increase the discount rate; a falling curve signals flattening.",
+        "A 10Y–2Y spread below 0% is an inverted curve, not a timing signal. The model "
+        "calls the 10-year nominal yield rising when its 6-month change is above zero, "
+        "and falling otherwise; there is no universal yield cutoff.",
+    ),
+    "economy": (
+        "Compare CPI inflation with CFNAI activity, or industrial production growth when "
+        "CFNAI is unavailable. The two series use separate axes when both are shown.",
+        "The model treats CFNAI at or above 0 as expanding, and below -0.7 as deep "
+        "contraction; without CFNAI, industrial production growth above 0% is expanding. "
+        "It flags inflation as rising or sticky when CPI is at least 3% or its 6-month "
+        "change is positive. These are model rules, not universal recession or inflation thresholds.",
+    ),
+    "credit": (
+        "Compare the solid credit spread and volatility lines with their matching dashed "
+        "3-year and 1-year medians. Higher readings indicate more stress relative to "
+        "recent history; the series use separate axes.",
+        "The model flags credit stress above the 3-year median, using HY OAS when "
+        "available and Baa otherwise. Its default crisis rules include HY OAS at or above "
+        "5% or Baa at or above 3%; volatility above its 1-year median is high for Layer B. "
+        "The chart prefers Baa when available, so it may differ from the credit stress signal. "
+        "These are model thresholds, not universal cutoffs.",
+    ),
+}
+
 pillar_table = build_pillar_summary_table(snapshot)
 st.dataframe(pillar_table, hide_index=True, width="stretch")
 
-pillar_tabs = st.tabs([PILLAR_EXPLANATIONS[k]["title"] for k in ("liquidity", "rates", "economy", "credit")])
-for tab, key in zip(pillar_tabs, ("liquidity", "rates", "economy", "credit")):
-    meta = PILLAR_EXPLANATIONS[key]
-    with tab:
-        st.markdown(f"**Primary transmission:** `{meta['transmission']}`")
-        st.markdown(f"**What it measures:** {meta['measures']}")
-        st.markdown(f"**Why rate of change matters:** {meta['why_roc_matters']}")
-
-
-# ---------------------------------------------------------------------------
-# Section 3 — Historical Regime Timeline & Factor Explorer
-# ---------------------------------------------------------------------------
-st.header("3. Historical Regime Timeline & Factor Explorer")
-
-ctrl1, ctrl2 = st.columns([2, 2])
-with ctrl1:
-    date_preset = st.radio(
-        "Date range",
-        options=["All (2016+)", "Last 5Y", "Last 2Y", "2020–2023", "2022+"],
-        horizontal=True,
-    )
-with ctrl2:
-    band_layer = st.radio(
-        "Shaded regime bands",
-        options=["Layer A (Macro & Liquidity)", "Layer B (Trend × Volatility)"],
-        horizontal=True,
-    )
+date_preset = st.radio(
+    "Date range for pillar charts and regime timelines",
+    options=["All (2016+)", "Last 5Y", "Last 2Y", "2020–2023", "2022+"],
+    horizontal=True,
+)
+st.caption("The summary table above always shows the latest session, regardless of the selected range.")
 
 start_dt, end_dt = _date_window(daily, date_preset)
 filtered = daily
@@ -535,91 +618,99 @@ if start_dt is not None:
 if end_dt is not None:
     filtered = filtered.filter(pl.col("observation_date").cast(pl.Date) <= end_dt)
 
-if band_layer.startswith("Layer A"):
-    active_col = "layer_a_macro_regime"
-    active_desc = LAYER_A_DESCRIPTIONS
-    active_order = LAYER_A_ORDER
-else:
-    active_col = "layer_b_market_structure"
-    active_desc = LAYER_B_DESCRIPTIONS
-    active_order = LAYER_B_ORDER
-
-timeline = _regime_timeline_chart(filtered, active_col, active_desc, active_order)
-if timeline is not None:
-    st.altair_chart(timeline, width="stretch")
-else:
-    st.info("No benchmark price data available in the selected window.")
-
-dist = regime_distribution(daily, active_col, start_date=start_dt, end_date=end_dt)
-if not dist.is_empty():
-    label_map = {k: v["title"] for k, v in active_desc.items()}
-    dist_display = dist.with_columns(
-        pl.col("regime")
-        .replace_strict(label_map, default=pl.col("regime"), return_dtype=pl.String)
-        .alias("Regime")
-    ).select(
-        "Regime",
-        pl.col("sessions").alias("Trading Sessions"),
-        pl.col("share_pct").alias("Share of Time (%)"),
-        pl.col("sample_note").alias("Sample Note"),
-    )
-    st.dataframe(dist_display, hide_index=True, width="stretch")
-
-st.subheader("Four-Pillar Factor Charts")
-row1_c1, row1_c2 = st.columns(2)
-with row1_c1:
-    st.markdown(
-        f'<div class="mr-chart-title">1. US Fed {_tip("Net Liquidity", "net_liquidity")} ($T) &amp; 6m Change (%)</div>',
-        unsafe_allow_html=True,
-    )
-    liq_chart = _liquidity_chart(filtered)
-    if liq_chart is not None:
-        st.altair_chart(liq_chart, width="stretch")
-    else:
-        st.caption("Fed Net Liquidity series not available in this window.")
-
-with row1_c2:
-    st.markdown(
-        f'<div class="mr-chart-title">2. Cost of Capital — '
+has_baa_title = "baa10y" in filtered.columns and filtered["baa10y"].null_count() < filtered.height
+spread_title = "Baa Credit Spread" if has_baa_title else "HY OAS"
+has_vix = "vix_close" in filtered.columns and filtered["vix_close"].null_count() < filtered.height
+vol_title = "VIX" if has_vix else "Volatility"
+pillar_charts = (
+    (
+        "liquidity",
+        f'US Fed {_tip("Net Liquidity", "net_liquidity")} ($T) &amp; 6m Change (%)',
+        _liquidity_chart(filtered),
+        "Fed Net Liquidity series not available in this window.",
+    ),
+    (
+        "rates",
         f'{_tip("10Y Nominal", "dgs10")}, '
-        f'{_tip("Real TIPS", "dfii10", align_right=True)} &amp; '
-        f'{_tip("10Y–2Y Curve", "t10y2y", align_right=True)}</div>',
-        unsafe_allow_html=True,
-    )
-    rates_chart = _rates_chart(filtered)
-    if rates_chart is not None:
-        st.altair_chart(rates_chart, width="stretch")
-    else:
-        st.caption("Interest rate series not available in this window.")
-
-row2_c1, row2_c2 = st.columns(2)
-with row2_c1:
-    st.markdown(
-        f'<div class="mr-chart-title">3. Economy — '
+        f'{_tip("Real TIPS", "dfii10")} &amp; {_tip("10Y–2Y Curve", "t10y2y")}',
+        _rates_chart(filtered),
+        "Interest rate series not available in this window.",
+    ),
+    (
+        "economy",
         f'{_tip("CPI YoY", "cpi_yoy")} (%) &amp; '
-        f'{_tip("Growth Activity (CFNAI / INDPRO)", "cfnai_indpro")}</div>',
-        unsafe_allow_html=True,
-    )
-    econ_chart = _economy_chart(filtered)
-    if econ_chart is not None:
-        st.altair_chart(econ_chart, width="stretch")
-    else:
-        st.caption("Economic growth/inflation series not available in this window.")
+        f'{_tip("Growth Activity (CFNAI / INDPRO)", "cfnai_indpro")}',
+        _economy_chart(filtered),
+        "Economic growth/inflation series not available in this window.",
+    ),
+    (
+        "credit",
+        f'{_tip(spread_title, "credit_spread")} (vs 3y Med) &amp; '
+        f'{_tip(vol_title, "vix")} (vs 1y Med)',
+        _credit_vol_chart(filtered),
+        "Credit spread and volatility series not available in this window.",
+    ),
+)
+for key, chart_title, chart, unavailable in pillar_charts:
+    meta = PILLAR_EXPLANATIONS[key]
+    reading, boundaries = pillar_guides[key]
+    st.subheader(meta["title"])
+    chart_col, explanation_col = st.columns([3, 2])
+    with chart_col:
+        st.markdown(f'<div class="mr-chart-title">{chart_title}</div>', unsafe_allow_html=True)
+        if chart is not None:
+            st.markdown(_pillar_legend(filtered, key), unsafe_allow_html=True)
+            st.altair_chart(chart, width="stretch")
+        else:
+            st.caption(unavailable)
+    with explanation_col:
+        st.markdown(f"**Primary transmission:** {meta['transmission']}")
+        st.markdown(f"**What it measures:** {meta['measures']}")
+        st.markdown(f"**Why it matters:** {meta['why_roc_matters']}")
+        st.markdown(f"**How to read:** {reading}")
+        st.markdown(f"**Interpretation boundaries:** {boundaries}")
 
-with row2_c2:
-    has_baa_title = "baa10y" in filtered.columns and filtered["baa10y"].null_count() < filtered.height
-    spread_title = "Baa Credit Spread" if has_baa_title else "HY OAS"
-    st.markdown(
-        f'<div class="mr-chart-title">4. Credit &amp; Volatility Stress — '
-        f'{_tip(spread_title, "credit_spread", align_right=True)} (vs 3y Med) &amp; '
-        f'{_tip("VIX", "vix", align_right=True)} (vs 1y Med)</div>',
-        unsafe_allow_html=True,
-    )
-    stress_chart = _credit_vol_chart(filtered)
-    if stress_chart is not None:
-        st.altair_chart(stress_chart, width="stretch")
+
+# ---------------------------------------------------------------------------
+# Section 3 — Historical Regime Timeline & Factor Explorer
+# ---------------------------------------------------------------------------
+st.header("3. Historical Regime Timeline & Factor Explorer")
+st.caption("Uses the date range selected in the Four Pillars section above.")
+
+layers = (
+    ("Layer A — Macro & Liquidity", "macro_regime", LAYER_A_DESCRIPTIONS, LAYER_A_ORDER),
+    ("Layer B — Trend × Volatility", "market_structure_regime", LAYER_B_DESCRIPTIONS, LAYER_B_ORDER),
+)
+
+for title, column, descriptions, order in layers:
+    st.subheader(title)
+    timeline = _regime_timeline_chart(filtered, column, descriptions, order)
+    if timeline is not None:
+        st.altair_chart(timeline, width="stretch")
+        if regime_spans(filtered, column).is_empty():
+            st.caption("Regime classifications are unavailable in this window.")
     else:
-        st.caption("Credit spread and volatility series not available in this window.")
+        st.info("No benchmark price data available in the selected window.")
+
+st.subheader("Regime Distribution")
+for title, column, descriptions, _ in layers:
+    st.markdown(f"**{title}**")
+    dist = regime_distribution(filtered, column)
+    if not dist.is_empty():
+        label_map = {k: v["title"] for k, v in descriptions.items()}
+        dist_display = dist.with_columns(
+            pl.col("regime")
+            .replace_strict(label_map, default=pl.col("regime"), return_dtype=pl.String)
+            .alias("Regime")
+        ).select(
+            "Regime",
+            pl.col("sessions").alias("Trading Sessions"),
+            pl.col("share_pct").alias("Share of Time (%)"),
+            pl.col("sample_note").alias("Sample Note"),
+        )
+        st.dataframe(dist_display, hide_index=True, width="stretch")
+    else:
+        st.caption("Regime classifications are unavailable in this window.")
 
 
 # ---------------------------------------------------------------------------

@@ -25,7 +25,11 @@ requires `ALPACA_API_KEY_ID` and `ALPACA_API_SECRET_KEY`.
 - converted from SEC's share-class form `BRK-B` to Alpaca's `BRK.B`;
 - skipped when that listing's exchange is `OTC`, which SIP does not cover;
 - symbols claimed by two companies are dropped, as they cannot be attributed;
-- plus the benchmark ETF `IVV` (no CIK, not a primary series).
+- plus the benchmark ETF `IVV` and the regional index ETFs `EFA`, `VGK`, `EZU` (developed
+  ex-US, Europe, Eurozone), `EWJ`, `EWY`, `EWT` (Japan, South Korea, Taiwan), and `EEM`,
+  `FXI`, `EWZ`, `INDA` (emerging markets, China, Brazil, India), listed in
+  `BENCHMARK_TICKERS`. They have no CIK and are not primary series; the regional ETFs support
+  cross-market regime research such as global regime breadth.
 
 `fetch_alpaca_daily_bars(...)` calls the multi-symbol bars endpoint (`feed=sip`, daily
 timeframe, `adjustment` `raw` or `all`) in batches of 100 symbols and reads all pages. The
@@ -83,14 +87,25 @@ not part of the schedule. Download `d_us_txt.zip` manually from Stooq's historic
 `extract_stooq_daily_prices(archive, output, start_date=..., end_date=...)` reads the US
 daily members of the archive, converting each member to typed columns as it is read and
 keeping only the date window (default 2007-01-01 to 2015-12-31, `--start`/`--end`). Rows are
-then limited to the SEC tickers of companies with fundamentals plus `IVV` before mapping;
+then limited to the SEC tickers of companies with fundamentals plus the `BENCHMARK_TICKERS`
+ETFs before mapping;
 this gives the same result as mapping the whole archive with far less memory (measured peak
 3.6 GiB versus 9.3 GiB unfiltered). `build_daily_prices` maps them through the Stooq security
 bridge, and the script keeps the primary stock series of companies with fundamentals plus
-`IVV`, computes rolling features and stores them as source `stooq`, adjustment `unknown`,
-replacing all earlier Stooq rows in `daily_prices.parquet`. On the 2026-09-04 archive this
-produced 2,410,294 rows for 1,304 companies. Market models use these rows only before a
-company's first SIP bar.
+the benchmark ETFs, computes rolling features and stores them as source `stooq`, adjustment
+`unknown`, replacing all earlier Stooq rows in `daily_prices.parquet`. On the 2026-09-04
+archive this produced 2,410,294 rows for 1,304 companies. Market models use these rows only
+before a company's first SIP bar.
+
+`--benchmarks-only` replaces only the Stooq rows of the benchmark ETFs and keeps the existing
+Stooq stock history, e.g. after adding a ticker to `BENCHMARK_TICKERS`:
+
+```bash
+.venv/bin/python scripts/backfill_stooq_history.py --archive data/raw/stooq/d_us_txt.zip --benchmarks-only
+```
+
+On the 2026-09-04 archive it added 2007-01-03 to 2015-12-31 history for the 10 regional ETFs
+(`INDA` from its 2012-05-30 launch), 23,532 rows including `IVV`.
 
 ## Canonical daily prices
 

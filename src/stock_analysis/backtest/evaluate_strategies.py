@@ -7,12 +7,14 @@ from typing import Any, Iterable
 
 import polars as pl
 
-from stock_analysis.market_data.build_macro_regime import LAYER_A_INDICATOR
+from stock_analysis.market_data.build_macro_regime import MACRO_REGIME_INDICATOR
 from stock_analysis.market_data.build_market_regimes import (
-    R1_INDICATOR,
+    BENCHMARK_MA200_INDICATOR,
     attach_rebalance_regimes,
 )
-from stock_analysis.market_data.build_market_structure_regime import LAYER_B_INDICATOR
+from stock_analysis.market_data.build_market_structure_regime import (
+    MARKET_STRUCTURE_INDICATOR,
+)
 
 _BIAS_COLUMNS = {
     "point_in_time_safe": False,
@@ -20,20 +22,20 @@ _BIAS_COLUMNS = {
     "survivorship_controlled": False,
     "restatement_controlled": False,
 }
-_REGIME_SLICE_ORDER = ("regime:r1_on", "regime:r1_off", "regime:r1_unknown")
-_LAYER_B_SLICE_ORDER = (
-    "regime:layer_b:low_vol_bull",
-    "regime:layer_b:high_vol_bull",
-    "regime:layer_b:low_vol_bear",
-    "regime:layer_b:high_vol_bear",
-    "regime:layer_b:unknown",
+_REGIME_SLICE_ORDER = ("regime:above_ma200", "regime:below_ma200", "regime:ma200_unknown")
+_MARKET_STRUCTURE_SLICE_ORDER = (
+    "regime:market_structure:low_vol_bull",
+    "regime:market_structure:high_vol_bull",
+    "regime:market_structure:low_vol_bear",
+    "regime:market_structure:high_vol_bear",
+    "regime:market_structure:unknown",
 )
-_LAYER_A_SLICE_ORDER = (
-    "regime:layer_a:goldilocks",
-    "regime:layer_a:reflation",
-    "regime:layer_a:tightening",
-    "regime:layer_a:crisis",
-    "regime:layer_a:unknown",
+_MACRO_SLICE_ORDER = (
+    "regime:macro:goldilocks",
+    "regime:macro:reflation",
+    "regime:macro:tightening",
+    "regime:macro:crisis",
+    "regime:macro:unknown",
 )
 
 
@@ -123,7 +125,7 @@ def _variant_rows(rows: list[dict[str, Any]], variant: str) -> list[dict[str, An
 
 def _regime_slice(regime: str | None) -> str:
     if regime is None:
-        return "regime:r1_unknown"
+        return "regime:ma200_unknown"
     return f"regime:{regime}"
 
 
@@ -148,8 +150,8 @@ def _evaluation_slices(
     rows: list[dict[str, Any]],
     *,
     include_regimes: bool,
-    include_layer_b: bool = False,
-    include_layer_a: bool = False,
+    include_market_structure: bool = False,
+    include_macro: bool = False,
 ) -> list[tuple[str, list[dict[str, Any]]]]:
     slices: list[tuple[str, list[dict[str, Any]]]] = [("all", rows)]
     for period in sorted({row["subperiod"] for row in rows}):
@@ -157,22 +159,22 @@ def _evaluation_slices(
     if include_regimes:
         by_regime: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for row in rows:
-            by_regime[_regime_slice(row.get(R1_INDICATOR))].append(row)
+            by_regime[_regime_slice(row.get(BENCHMARK_MA200_INDICATOR))].append(row)
         _append_ordered_slices(slices, by_regime, _REGIME_SLICE_ORDER)
-    if include_layer_b:
-        by_layer_b: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    if include_market_structure:
+        by_structure: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for row in rows:
-            by_layer_b[
-                _layered_regime_slice("layer_b", row.get(LAYER_B_INDICATOR))
+            by_structure[
+                _layered_regime_slice("market_structure", row.get(MARKET_STRUCTURE_INDICATOR))
             ].append(row)
-        _append_ordered_slices(slices, by_layer_b, _LAYER_B_SLICE_ORDER)
-    if include_layer_a:
-        by_layer_a: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        _append_ordered_slices(slices, by_structure, _MARKET_STRUCTURE_SLICE_ORDER)
+    if include_macro:
+        by_macro: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for row in rows:
-            by_layer_a[
-                _layered_regime_slice("layer_a", row.get(LAYER_A_INDICATOR))
+            by_macro[
+                _layered_regime_slice("macro", row.get(MACRO_REGIME_INDICATOR))
             ].append(row)
-        _append_ordered_slices(slices, by_layer_a, _LAYER_A_SLICE_ORDER)
+        _append_ordered_slices(slices, by_macro, _MACRO_SLICE_ORDER)
     return slices
 
 
@@ -296,35 +298,35 @@ def evaluate_strategies(
         return portfolio, pl.DataFrame()
 
     include_regimes = market_regimes is not None
-    include_layer_b = False
-    include_layer_a = False
+    include_market_structure = False
+    include_macro = False
     if market_regimes is not None:
         portfolio = attach_rebalance_regimes(
             portfolio,
             market_regimes,
             date_column="strategy_date",
-            indicator=R1_INDICATOR,
+            indicator=BENCHMARK_MA200_INDICATOR,
         )
         present_indicators = (
             set(market_regimes["indicator"].drop_nulls().unique().to_list())
             if "indicator" in market_regimes.columns
             else set()
         )
-        include_layer_b = LAYER_B_INDICATOR in present_indicators
-        include_layer_a = LAYER_A_INDICATOR in present_indicators
-        if include_layer_b:
+        include_market_structure = MARKET_STRUCTURE_INDICATOR in present_indicators
+        include_macro = MACRO_REGIME_INDICATOR in present_indicators
+        if include_market_structure:
             portfolio = attach_rebalance_regimes(
                 portfolio,
                 market_regimes,
                 date_column="strategy_date",
-                indicator=LAYER_B_INDICATOR,
+                indicator=MARKET_STRUCTURE_INDICATOR,
             )
-        if include_layer_a:
+        if include_macro:
             portfolio = attach_rebalance_regimes(
                 portfolio,
                 market_regimes,
                 date_column="strategy_date",
-                indicator=LAYER_A_INDICATOR,
+                indicator=MACRO_REGIME_INDICATOR,
             )
 
     evaluation_rows: list[dict[str, Any]] = []
@@ -335,8 +337,8 @@ def evaluate_strategies(
         for period, period_rows in _evaluation_slices(
             group_rows,
             include_regimes=include_regimes,
-            include_layer_b=include_layer_b,
-            include_layer_a=include_layer_a,
+            include_market_structure=include_market_structure,
+            include_macro=include_macro,
         ):
             ic_values = [row["rank_ic"] for row in period_rows]
             spread_values = [row["q5_q1_spread"] for row in period_rows]
@@ -433,11 +435,11 @@ def evaluate_strategies(
 
     active_regime_cols: list[tuple[str, str]] = []
     if include_regimes:
-        active_regime_cols.append((R1_INDICATOR, "_regime_key"))
-    if include_layer_b:
-        active_regime_cols.append((LAYER_B_INDICATOR, "_layer_b_key"))
-    if include_layer_a:
-        active_regime_cols.append((LAYER_A_INDICATOR, "_layer_a_key"))
+        active_regime_cols.append((BENCHMARK_MA200_INDICATOR, "_regime_key"))
+    if include_market_structure:
+        active_regime_cols.append((MARKET_STRUCTURE_INDICATOR, "_market_structure_key"))
+    if include_macro:
+        active_regime_cols.append((MACRO_REGIME_INDICATOR, "_macro_key"))
 
     regime_index_col = [key_col for _, key_col in active_regime_cols]
     paired_base = portfolio
@@ -482,8 +484,8 @@ def evaluate_strategies(
             for period, slice_rows in _evaluation_slices(
                 grp.to_dicts(),
                 include_regimes=include_regimes,
-                include_layer_b=include_layer_b,
-                include_layer_a=include_layer_a,
+                include_market_structure=include_market_structure,
+                include_macro=include_macro,
             ):
                 values = [row["paired_qvm_minus_quality"] for row in slice_rows]
                 qvm_stat_rows.append(
@@ -540,8 +542,8 @@ def evaluate_strategies(
             for period, slice_rows in _evaluation_slices(
                 grp.to_dicts(),
                 include_regimes=include_regimes,
-                include_layer_b=include_layer_b,
-                include_layer_a=include_layer_a,
+                include_market_structure=include_market_structure,
+                include_macro=include_macro,
             ):
                 values = [row["paired_vetoed_minus_unvetoed"] for row in slice_rows]
                 veto_stat_rows.append(

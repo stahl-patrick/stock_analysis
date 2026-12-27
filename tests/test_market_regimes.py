@@ -8,21 +8,27 @@ import polars as pl
 import pytest
 
 from stock_analysis.backtest.evaluate_strategies import evaluate_strategies
+from stock_analysis.market_data.build_global_breadth_regime import (
+    GLOBAL_BREADTH_INDICATOR,
+    GLOBAL_BREADTH_TICKERS,
+    build_global_breadth_regime,
+    global_breadth_to_long_regimes,
+)
 from stock_analysis.market_data.build_macro_regime import (
-    LAYER_A_INDICATOR,
-    R2_CREDIT_INDICATOR,
-    R3_RATE_INDICATOR,
-    R5_LIQUIDITY_INDICATOR,
+    MACRO_REGIME_INDICATOR,
+    CREDIT_SPREAD_STRESS_INDICATOR,
+    RATE_DIRECTION_10Y_INDICATOR,
+    FED_LIQUIDITY_INDICATOR,
 )
 from stock_analysis.market_data.build_market_regimes import (
-    R1_INDICATOR,
+    BENCHMARK_MA200_INDICATOR,
     attach_rebalance_regimes,
     build_all_market_regimes,
     build_market_regimes,
 )
 from stock_analysis.market_data.build_market_structure_regime import (
-    LAYER_B_INDICATOR,
-    R4_VOLATILITY_INDICATOR,
+    MARKET_STRUCTURE_INDICATOR,
+    VOLATILITY_VS_MEDIAN_INDICATOR,
 )
 
 
@@ -68,10 +74,10 @@ def test_build_market_regimes_uses_existing_ma200_and_preserves_nulls() -> None:
         date(2024, 1, 5),
         date(2024, 1, 8),
     ]
-    assert regimes["indicator"].to_list() == [R1_INDICATOR] * 5
+    assert regimes["indicator"].to_list() == [BENCHMARK_MA200_INDICATOR] * 5
     assert regimes["benchmark_ticker"].to_list() == ["IVV"] * 5
     assert regimes["is_on"].to_list() == [None, False, None, True, False]
-    assert regimes["regime"].to_list() == [None, "r1_off", None, "r1_on", "r1_off"]
+    assert regimes["regime"].to_list() == [None, "below_ma200", None, "above_ma200", "below_ma200"]
     assert regimes["indicator_value"].to_list() == pytest.approx(
         [None, -0.05, None, 0.10, -0.10]
     )
@@ -97,15 +103,15 @@ def test_build_market_regimes_computes_200d_rolling_mean_when_absent() -> None:
     assert regimes["benchmark_ma200"].slice(0, 199).null_count() == 199
     assert regimes["is_on"].slice(0, 199).null_count() == 199
     assert regimes["regime"].slice(0, 199).null_count() == 199
-    # Row 199: 200th observation, close=100, ma200=100 -> close > ma200 is False -> r1_off
+    # Row 199: 200th observation, close=100, ma200=100 -> close > ma200 is False -> below_ma200
     assert regimes["is_on"][199] is False
-    assert regimes["regime"][199] == "r1_off"
-    # Row 200: close=120 > ma200=100.1 -> r1_on
+    assert regimes["regime"][199] == "below_ma200"
+    # Row 200: close=120 > ma200=100.1 -> above_ma200
     assert regimes["is_on"][200] is True
-    assert regimes["regime"][200] == "r1_on"
-    # Row 201: close=80 < ma200=100.0 -> r1_off
+    assert regimes["regime"][200] == "above_ma200"
+    # Row 201: close=80 < ma200=100.0 -> below_ma200
     assert regimes["is_on"][201] is False
-    assert regimes["regime"][201] == "r1_off"
+    assert regimes["regime"][201] == "below_ma200"
 
 
 def test_build_market_regimes_raises_when_benchmark_missing() -> None:
@@ -122,8 +128,8 @@ def test_attach_rebalance_regimes_is_strictly_before_and_preserves_order() -> No
                 date(2024, 3, 29),
                 date(2024, 6, 28),
             ],
-            "indicator": [R1_INDICATOR] * 3,
-            "regime": ["r1_off", "r1_on", "r1_on"],
+            "indicator": [BENCHMARK_MA200_INDICATOR] * 3,
+            "regime": ["below_ma200", "above_ma200", "above_ma200"],
         }
     )
     frame = pl.DataFrame(
@@ -146,8 +152,8 @@ def test_attach_rebalance_regimes_is_strictly_before_and_preserves_order() -> No
         "before_first",
         "after_all",
     ]
-    assert attached[R1_INDICATOR].to_list() == ["r1_on", "r1_off", None, "r1_on"]
-    assert attached[f"{R1_INDICATOR}_observation_date"].to_list() == [
+    assert attached[BENCHMARK_MA200_INDICATOR].to_list() == ["above_ma200", "below_ma200", None, "above_ma200"]
+    assert attached[f"{BENCHMARK_MA200_INDICATOR}_observation_date"].to_list() == [
         date(2024, 3, 29),
         date(2024, 3, 28),
         None,
@@ -159,8 +165,8 @@ def test_attach_rebalance_regimes_rejects_duplicate_observation_dates() -> None:
     regimes = pl.DataFrame(
         {
             "observation_date": [date(2024, 3, 28), date(2024, 3, 28)],
-            "indicator": [R1_INDICATOR, R1_INDICATOR],
-            "regime": ["r1_on", "r1_off"],
+            "indicator": [BENCHMARK_MA200_INDICATOR, BENCHMARK_MA200_INDICATOR],
+            "regime": ["above_ma200", "below_ma200"],
         }
     )
     frame = pl.DataFrame({"strategy_date": [date(2024, 3, 31)]})
@@ -224,22 +230,64 @@ def test_build_all_market_regimes_without_fred_builds_r1_and_layer_b() -> None:
         "adjustment",
     ]
     assert set(long_regimes["indicator"].unique().to_list()) == {
-        R1_INDICATOR,
-        R4_VOLATILITY_INDICATOR,
-        LAYER_B_INDICATOR,
+        BENCHMARK_MA200_INDICATOR,
+        VOLATILITY_VS_MEDIAN_INDICATOR,
+        MARKET_STRUCTURE_INDICATOR,
     }
     assert long_regimes.height == 15
     assert daily_wide.height == 5
-    assert "r1_market_trend" in daily_wide.columns
-    assert "r1_indicator_value" in daily_wide.columns
-    assert "layer_b_market_structure" in daily_wide.columns
-    assert LAYER_A_INDICATOR not in daily_wide.columns
+    assert "benchmark_above_ma200" in daily_wide.columns
+    assert "benchmark_ma200_spread" in daily_wide.columns
+    assert "market_structure_regime" in daily_wide.columns
+    assert MACRO_REGIME_INDICATOR not in daily_wide.columns
     assert daily_wide["volatility_source"].unique().to_list() == ["ivv_realized_21d"]
 
     # Empty dict behaves identically to None
     long_empty, wide_empty = build_all_market_regimes(prices, fred_series={})
     assert long_empty.equals(long_regimes)
     assert wide_empty.equals(daily_wide)
+
+
+def _regional_prices(above_by_date: dict[date, int | None]) -> pl.DataFrame:
+    """Each date sets how many regions close above MA200 (None: one region still in warm-up)."""
+    rows = []
+    for day, above in above_by_date.items():
+        for index, ticker in enumerate(GLOBAL_BREADTH_TICKERS):
+            ma200 = None if above is None and index == 0 else 100.0
+            close = 110.0 if above is not None and index < above else 90.0
+            rows.append((ticker, day, close, ma200))
+    return pl.DataFrame(
+        rows, schema=["ticker", "trade_date", "close", "moving_average_200d"], orient="row"
+    ).with_columns(source=pl.lit("alpaca_sip"), adjustment=pl.lit("all"))
+
+
+def test_global_breadth_needs_every_region_and_applies_thresholds() -> None:
+    days = [date(2024, 1, 2), date(2024, 1, 3), date(2024, 1, 4), date(2024, 1, 5)]
+    breadth = build_global_breadth_regime(_regional_prices(dict(zip(days, [None, 2, 3, 5]))))
+
+    assert breadth["global_breadth_above_count"].to_list() == [None, 2, 3, 5]
+    assert breadth[GLOBAL_BREADTH_INDICATOR].to_list() == [
+        None, "global_breadth_weak", "global_breadth_mixed", "global_breadth_strong",
+    ]
+    long = global_breadth_to_long_regimes(breadth)
+    assert long["is_on"].to_list() == [None, False, True, True]
+
+
+def test_build_all_market_regimes_adds_global_breadth_when_regions_are_priced() -> None:
+    prices = pl.concat(
+        [
+            _benchmark_prices_with_ma200(),
+            _regional_prices({date(2024, 1, 5): 4, date(2024, 1, 8): 1}),
+        ],
+        how="diagonal_relaxed",
+    )
+    long_regimes, daily_wide = build_all_market_regimes(prices)
+
+    assert GLOBAL_BREADTH_INDICATOR in long_regimes["indicator"].to_list()
+    by_date = dict(daily_wide.select("observation_date", GLOBAL_BREADTH_INDICATOR).iter_rows())
+    assert by_date[date(2024, 1, 2)] is None
+    assert by_date[date(2024, 1, 5)] == "global_breadth_mixed"
+    assert by_date[date(2024, 1, 8)] == "global_breadth_weak"
 
 
 def test_build_all_market_regimes_with_fred_builds_r1_layer_b_and_layer_a() -> None:
@@ -266,13 +314,13 @@ def test_build_all_market_regimes_with_fred_builds_r1_layer_b_and_layer_a() -> N
         "adjustment",
     ]
     expected_indicators = {
-        R1_INDICATOR,
-        R4_VOLATILITY_INDICATOR,
-        LAYER_B_INDICATOR,
-        R2_CREDIT_INDICATOR,
-        R3_RATE_INDICATOR,
-        R5_LIQUIDITY_INDICATOR,
-        LAYER_A_INDICATOR,
+        BENCHMARK_MA200_INDICATOR,
+        VOLATILITY_VS_MEDIAN_INDICATOR,
+        MARKET_STRUCTURE_INDICATOR,
+        CREDIT_SPREAD_STRESS_INDICATOR,
+        RATE_DIRECTION_10Y_INDICATOR,
+        FED_LIQUIDITY_INDICATOR,
+        MACRO_REGIME_INDICATOR,
     }
     assert set(long_regimes["indicator"].unique().to_list()) == expected_indicators
     assert long_regimes.height == 5 * len(expected_indicators)
@@ -282,10 +330,10 @@ def test_build_all_market_regimes_with_fred_builds_r1_layer_b_and_layer_a() -> N
     assert daily_wide["observation_date"].to_list() == dates
     assert daily_wide["volatility_source"].unique().to_list() == ["vix_fred"]
     assert daily_wide["vix_close"].to_list() == [16.0] * 5
-    assert LAYER_B_INDICATOR in daily_wide.columns
-    assert LAYER_A_INDICATOR in daily_wide.columns
-    assert "r1_market_trend" in daily_wide.columns
-    assert "r1_indicator_value" in daily_wide.columns
+    assert MARKET_STRUCTURE_INDICATOR in daily_wide.columns
+    assert MACRO_REGIME_INDICATOR in daily_wide.columns
+    assert "benchmark_above_ma200" in daily_wide.columns
+    assert "benchmark_ma200_spread" in daily_wide.columns
 
 
 def test_refresh_market_regimes_script_writes_long_and_wide_parquets(
@@ -308,12 +356,12 @@ def test_refresh_market_regimes_script_writes_long_and_wide_parquets(
     written_wide = pl.read_parquet(wide_output)
     assert written_long.height == 15
     assert written_wide.height == 5
-    assert summary["r1_on"] == 1
-    assert summary["r1_off"] == 2
-    assert summary["r1_null"] == 2
+    assert summary["above_ma200"] == 1
+    assert summary["below_ma200"] == 2
+    assert summary["ma200_null"] == 2
     assert summary["daily_rows"] == 5
-    assert summary["latest_r1"] == "r1_off"
-    assert summary["latest_layer_a"] is None
+    assert summary["latest_benchmark_above_ma200"] == "below_ma200"
+    assert summary["latest_macro_regime"] is None
 
 
 def test_refresh_market_regimes_reuses_cached_fred_and_respects_skip_fred(
@@ -335,18 +383,18 @@ def test_refresh_market_regimes_reuses_cached_fred_and_respects_skip_fred(
 
     # Default reuses cached FRED parquet files -> includes Layer A
     summary_cached = module.refresh_market_regimes(project_root=tmp_path)
-    assert LAYER_A_INDICATOR in summary_cached["indicators"]
+    assert MACRO_REGIME_INDICATOR in summary_cached["indicators"]
     wide_cached = pl.read_parquet(market_data / "market_regime_daily.parquet")
-    assert LAYER_A_INDICATOR in wide_cached.columns
+    assert MACRO_REGIME_INDICATOR in wide_cached.columns
     assert wide_cached["volatility_source"].unique().to_list() == ["vix_fred"]
 
     # --skip-fred ignores cached FRED files
     summary_skipped = module.refresh_market_regimes(
         project_root=tmp_path, skip_fred=True
     )
-    assert LAYER_A_INDICATOR not in summary_skipped["indicators"]
+    assert MACRO_REGIME_INDICATOR not in summary_skipped["indicators"]
     wide_skipped = pl.read_parquet(market_data / "market_regime_daily.parquet")
-    assert LAYER_A_INDICATOR not in wide_skipped.columns
+    assert MACRO_REGIME_INDICATOR not in wide_skipped.columns
     assert wide_skipped["volatility_source"].unique().to_list() == ["ivv_realized_21d"]
 
     # --fetch-fred without FRED_API_KEY fails fast
@@ -396,20 +444,20 @@ def test_evaluate_strategies_emits_independent_layer_a_and_layer_b_slices() -> N
                 date(2024, 6, 28),
             ],
             "indicator": [
-                R1_INDICATOR,
-                R1_INDICATOR,
-                R1_INDICATOR,
-                LAYER_B_INDICATOR,
-                LAYER_B_INDICATOR,
-                LAYER_B_INDICATOR,
-                LAYER_A_INDICATOR,
-                LAYER_A_INDICATOR,
-                LAYER_A_INDICATOR,
+                BENCHMARK_MA200_INDICATOR,
+                BENCHMARK_MA200_INDICATOR,
+                BENCHMARK_MA200_INDICATOR,
+                MARKET_STRUCTURE_INDICATOR,
+                MARKET_STRUCTURE_INDICATOR,
+                MARKET_STRUCTURE_INDICATOR,
+                MACRO_REGIME_INDICATOR,
+                MACRO_REGIME_INDICATOR,
+                MACRO_REGIME_INDICATOR,
             ],
             "regime": [
-                "r1_on",
-                "r1_off",
-                "r1_off",
+                "above_ma200",
+                "below_ma200",
+                "below_ma200",
                 "low_vol_bull",
                 "high_vol_bear",
                 "high_vol_bear",
@@ -430,25 +478,25 @@ def test_evaluate_strategies_emits_independent_layer_a_and_layer_b_slices() -> N
         & (pl.col("variant") == "vetoed")
         & (pl.col("strategy_date") == date(2024, 3, 31))
     )
-    assert q1[R1_INDICATOR].item() == "r1_on"
-    assert q1[LAYER_B_INDICATOR].item() == "low_vol_bull"
-    assert q1[LAYER_A_INDICATOR].item() == "goldilocks"
-    assert q1[f"{LAYER_B_INDICATOR}_observation_date"].item() == date(2024, 3, 29)
-    assert q1[f"{LAYER_A_INDICATOR}_observation_date"].item() == date(2024, 3, 29)
+    assert q1[BENCHMARK_MA200_INDICATOR].item() == "above_ma200"
+    assert q1[MARKET_STRUCTURE_INDICATOR].item() == "low_vol_bull"
+    assert q1[MACRO_REGIME_INDICATOR].item() == "goldilocks"
+    assert q1[f"{MARKET_STRUCTURE_INDICATOR}_observation_date"].item() == date(2024, 3, 29)
+    assert q1[f"{MACRO_REGIME_INDICATOR}_observation_date"].item() == date(2024, 3, 29)
 
     subperiods = set(evaluation["subperiod"].to_list())
     assert {
         "all",
         "2022-present",
-        "regime:r1_on",
-        "regime:r1_off",
-        "regime:layer_b:low_vol_bull",
-        "regime:layer_b:high_vol_bear",
-        "regime:layer_a:goldilocks",
-        "regime:layer_a:tightening",
+        "regime:above_ma200",
+        "regime:below_ma200",
+        "regime:market_structure:low_vol_bull",
+        "regime:market_structure:high_vol_bear",
+        "regime:macro:goldilocks",
+        "regime:macro:tightening",
     }.issubset(subperiods)
     # Same-day 2024-03-31 "crisis" must never leak into evaluation slices
-    assert "regime:layer_a:crisis" not in subperiods
+    assert "regime:macro:crisis" not in subperiods
     # Never crossed into combined Layer A x Layer B cells
     assert not any(
         "layer_a" in sp and "layer_b" in sp for sp in subperiods
@@ -458,7 +506,7 @@ def test_evaluate_strategies_emits_independent_layer_a_and_layer_b_slices() -> N
     goldilocks_row = evaluation.filter(
         (pl.col("strategy") == "qvm")
         & (pl.col("variant") == "vetoed")
-        & (pl.col("subperiod") == "regime:layer_a:goldilocks")
+        & (pl.col("subperiod") == "regime:macro:goldilocks")
     )
     assert goldilocks_row["quarter_count"].item() == 1
     assert goldilocks_row["paired_qvm_minus_quality_return"].item() == pytest.approx(0.04)
@@ -466,7 +514,7 @@ def test_evaluate_strategies_emits_independent_layer_a_and_layer_b_slices() -> N
     high_vol_bear_row = evaluation.filter(
         (pl.col("strategy") == "qvm")
         & (pl.col("variant") == "vetoed")
-        & (pl.col("subperiod") == "regime:layer_b:high_vol_bear")
+        & (pl.col("subperiod") == "regime:market_structure:high_vol_bear")
     )
     assert high_vol_bear_row["quarter_count"].item() == 1
     assert high_vol_bear_row["paired_qvm_minus_quality_return"].item() == pytest.approx(-0.03)
