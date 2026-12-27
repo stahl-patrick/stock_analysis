@@ -37,7 +37,8 @@ writes multiple files is not an atomic transaction across those files.
 # actions, total returns and listing history (scripts/refresh_corporate_actions.py)
 .venv/bin/python scripts/run_schedule.py daily --alpaca
 
-# Weekly (Sun ~07:30 EET): bulk submissions + companies dimension + full daily flow
+# Weekly (Sun ~07:30 EET): bulk submissions + companies dimension + full daily flow; with
+# --alpaca also the delisted_prices step (security master + missing delisted-ticker SIP bars)
 .venv/bin/python scripts/run_schedule.py weekly
 
 # Resume a failed run from a specific step without re-downloading
@@ -53,7 +54,11 @@ recent executions).
 
 With `--alpaca`, the watchlist step fetches Alpaca SIP daily bars for the primary ticker of
 every company with fundamentals (plus the benchmark `IVV` and 10 regional index ETFs), then rebuilds the market models;
-the `corporate_actions` step follows. Without it, the watchlist step rebuilds the market
+the `corporate_actions` step follows. The weekly run then adds `delisted_prices`
+(`scripts/backfill_delisted_prices.py --fetch`): it rebuilds `security_master.parquet`, fetches
+raw SIP bars only for delisted/renamed ticker intervals that have none yet (the first run
+backfills from 2016, later runs only newly delisted tickers), and rebuilds `total_return` and
+`listing_history` ([data model](data-models/security-master.md)). Without `--alpaca`, the watchlist step rebuilds the market
 models from the existing `daily_prices.parquet` when that file exists (`--refresh-market`
 forces, `--skip-market` skips this). See [data-models/market-data.md](data-models/market-data.md)
 for the universe and fetch rules. The same refresh without SEC ownership/event requests:
@@ -101,8 +106,6 @@ These scripts live under [../scripts/](../scripts/) for local research and disco
 
 - `refresh_fred_data.py` & `refresh_market_regimes.py` — fetch raw FRED/ALFRED macro series and
   build `market_regimes.parquet` + `market_regime_daily.parquet` ([data model](data-models/market-regimes.md)).
-- `backfill_delisted_prices.py` — build `security_master.parquet` and backfill raw Alpaca SIP
-  bars for delisted/historical tickers ([data model](data-models/security-master.md)).
 - `refresh_form345_bulk.py` — download SEC quarterly Form 3/4/5 bulk archives and build
   `insider_transactions_harmonized.parquet` ([data model](data-models/ownership.md)).
 - `run_regime_simulations.py` & `run_opportunistic_backtest.py` — local strategy backtest and

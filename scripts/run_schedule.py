@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from _common import PROJECT_ROOT, configure_logging, write_json_atomic
+from backfill_delisted_prices import run_backfill_delisted_prices
 from refresh_companies import refresh_companies
 from refresh_corporate_actions import refresh_corporate_actions
 from refresh_fundamentals import refresh_fundamentals
@@ -26,11 +27,12 @@ from refresh_watchlist import refresh_watchlist
 
 logger = logging.getLogger(__name__)
 
-_STEP_ORDER = ("companies", "fundamentals", "watchlist", "corporate_actions")
-# corporate_actions needs Alpaca credentials, so it runs only with --alpaca.
+_STEP_ORDER = ("companies", "fundamentals", "watchlist", "corporate_actions", "delisted_prices")
+# Steps that call Alpaca run only with --alpaca.
+_ALPACA_STEPS = ("corporate_actions", "delisted_prices")
 _MODE_STEPS: dict[str, tuple[str, ...]] = {
     "daily": ("fundamentals", "watchlist", "corporate_actions"),
-    "weekly": ("companies", "fundamentals", "watchlist", "corporate_actions"),
+    "weekly": ("companies", "fundamentals", "watchlist", "corporate_actions", "delisted_prices"),
 }
 RUN_HISTORY_LIMIT = 50
 
@@ -100,7 +102,7 @@ def _exclusive_lock(lock_path: Path) -> Iterator[None]:
 
 
 def _steps_to_run(mode: str, start_from: str | None, use_alpaca: bool = False) -> tuple[str, ...]:
-    steps = tuple(step for step in _MODE_STEPS[mode] if use_alpaca or step != "corporate_actions")
+    steps = tuple(step for step in _MODE_STEPS[mode] if use_alpaca or step not in _ALPACA_STEPS)
     if start_from is None:
         return steps
     if start_from not in steps:
@@ -177,6 +179,8 @@ def run_schedule(
                     )
                 elif step == "corporate_actions":
                     result = refresh_corporate_actions(project_root=project_root)
+                elif step == "delisted_prices":
+                    result = run_backfill_delisted_prices(fetch=True, project_root=project_root)
                 else:
                     raise ValueError(f"Unknown step: {step}")
 
@@ -206,7 +210,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--workers", type=int, default=4, help="Parallel bulk extraction workers.")
     parser.add_argument("--refresh-market", dest="refresh_market", action="store_true", default=None, help="Force market data rebuild.")
     parser.add_argument("--skip-market", dest="refresh_market", action="store_false", help="Skip market data rebuild.")
-    parser.add_argument("--alpaca", action="store_true", help="Fetch Alpaca SIP daily bars for all companies and corporate actions.")
+    parser.add_argument("--alpaca", action="store_true", help="Fetch Alpaca SIP daily bars for all companies, corporate actions and (weekly) delisted-ticker bars.")
     parser.add_argument("--skip-ownership", action="store_true", help="Skip Form 4 and 13D/13G extraction.")
     parser.add_argument("--skip-events", action="store_true", help="Skip 8-K and NT 10-K/Q event extraction.")
     parser.add_argument("--top-n", type=int, default=100, help="Top N companies per strategy.")

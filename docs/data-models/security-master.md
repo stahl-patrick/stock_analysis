@@ -3,7 +3,8 @@
 Dated mapping from SEC companies (`cik`) to Alpaca ticker intervals (`[valid_from, valid_to]`),
 plus an explicit backfill workflow for historical `raw` SIP bars of delisted and renamed
 securities. Published by [../../scripts/backfill_delisted_prices.py](../../scripts/backfill_delisted_prices.py)
-to `data/modelled/market_data/security_master.parquet`.
+to `data/modelled/market_data/security_master.parquet`; the scheduled weekly run executes it as
+its `delisted_prices` step.
 
 ## `security_master`
 
@@ -75,6 +76,11 @@ merges only new `(ticker, trade_date, source, adjustment)` rows atomically while
 existing active/primary rows unchanged.
 
 ### CLI
+
+The weekly scheduled run executes the live backfill as its `delisted_prices` step
+(`scripts/run_schedule.py weekly --alpaca`, see [../homelab-schedule.md](../homelab-schedule.md)).
+Each run only fetches intervals that still have no `raw` bars, so after the first fill it
+fetches newly delisted tickers only. The script can also be run on its own:
 
 ```bash
 # Offline dry-run (default): writes security_master.parquet and reports missing intervals.

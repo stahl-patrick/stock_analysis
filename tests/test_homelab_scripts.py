@@ -237,15 +237,26 @@ def test_corporate_actions_step_runs_only_with_alpaca(
     monkeypatch.setattr(
         run_schedule, "refresh_corporate_actions", lambda **kwargs: called.append("corporate_actions") or {}
     )
+    monkeypatch.setattr(
+        run_schedule,
+        "run_backfill_delisted_prices",
+        lambda **kwargs: called.append(f"delisted_prices:fetch={kwargs['fetch']}") or {},
+    )
 
     run_schedule.run_schedule("daily", use_alpaca=True, lock_path=tmp_path / "a.lock", project_root=tmp_path)
     assert called == ["fundamentals", "watchlist", "corporate_actions"]
+    called.clear()
+    run_schedule.run_schedule(
+        "weekly", use_alpaca=True, start_from="corporate_actions",
+        lock_path=tmp_path / "a.lock", project_root=tmp_path,
+    )
+    assert called == ["corporate_actions", "delisted_prices:fetch=True"]
     called.clear()
     run_schedule.run_schedule("daily", lock_path=tmp_path / "a.lock", project_root=tmp_path)
     assert called == ["fundamentals", "watchlist"]
     with pytest.raises(ValueError, match="not part of mode"):
         run_schedule.run_schedule(
-            "daily", start_from="corporate_actions", lock_path=tmp_path / "a.lock", project_root=tmp_path
+            "weekly", start_from="delisted_prices", lock_path=tmp_path / "a.lock", project_root=tmp_path
         )
 
 
