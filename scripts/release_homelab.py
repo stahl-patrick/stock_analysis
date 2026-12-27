@@ -19,7 +19,7 @@ from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 HOST = "192.168.1.30"
-CERT_SHA256 = "3da491e280aa57da62b8a005f0fc87aa40c452bbe1ca82e86d8fa6b"
+CERT_SHA256 = "3da491e280aa57da628a051a7f05f0fc87aa40c452bbe1ca82861d6e93d8fa6b"
 UNLOCK_HINT = "Run `seahorse` in your WSL terminal, unlock the `home_lab` keyring, then retry."
 REPOS = {"app": "stock-analysis-app", "jobs": "stock-analysis"}
 APP = REPOS["app"]
